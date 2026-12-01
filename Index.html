@@ -385,6 +385,25 @@ canvas {
     <button
       class="btn btn-hi"
       id="btnGo">分析</button>
+    <select
+      id="srcSel"
+      title="手動選擇數據提取位置">
+      <option value="auto">
+        線路:自動
+      </option>
+      <option value="yahoo">
+        Yahoo直連
+      </option>
+      <option value="tencent">
+        騰訊財經
+      </option>
+      <option value="stooq">
+        Stooq備援
+      </option>
+      <option value="cors">
+        CORS備用
+      </option>
+    </select>
     <span
       class="src-tag"
       id="srcTag">線路就緒</span>
@@ -1090,7 +1109,8 @@ const st = {
   ringTone: "alarm",
   ringTimer: null,
   audioCtx: null,
-  bgWorker: null
+  bgWorker: null,
+  dataSource: "auto"
 };
 
 function isIntraIv(iv) {
@@ -1398,8 +1418,14 @@ function restoreState() {
         "boolean") {
         st.moveLine = p.moveLine;
       }
+      if (p.dataSource) {
+        st.dataSource = p.dataSource;
+      }
     }
   } catch (e) {}
+  document.getElementById(
+    "srcSel"
+  ).value = st.dataSource || "auto";
   syncControlsUI();
   syncModeBtn();
 }
@@ -1529,30 +1555,41 @@ function parseYahooObj(json, iv) {
 
 async function fetchSeries(sym, iv) {
   const rng = getRange(iv);
-  const proxyUrl =
-    "/.netlify/functions/yahoo" +
-    "?symbol=" +
-    encodeURIComponent(sym) +
-    "&interval=" + iv +
-    "&range=" + rng;
+  const srcMode =
+    st.dataSource || "auto";
 
-  try {
-    const r = await fetch(proxyUrl);
-    if (r.ok) {
-      const src =
-        r.headers.get("X-Source") ||
-        "Cloud-OK";
-      const j = await r.json();
-      const parsed = parseYahooObj(
-        j,
-        iv
-      );
-      if (parsed &&
-        parsed.candles.length >= 15) {
-        return { ...parsed, src };
+  if (srcMode !== "cors") {
+    const proxyUrl =
+      "/.netlify/functions/yahoo" +
+      "?symbol=" +
+      encodeURIComponent(sym) +
+      "&interval=" + iv +
+      "&range=" + rng +
+      "&source=" + srcMode;
+
+    try {
+      const r = await fetch(proxyUrl);
+      if (r.ok) {
+        const src =
+          r.headers.get("X-Source") ||
+          "Cloud-OK";
+        const j = await r.json();
+        const parsed = parseYahooObj(
+          j,
+          iv
+        );
+        if (parsed &&
+          parsed.candles.length >= 15) {
+          return { ...parsed, src };
+        }
       }
+    } catch (e) {}
+    if (srcMode !== "auto") {
+      throw new Error(
+        "指定線路無數據，請換其他線路"
+      );
     }
-  } catch (e) {}
+  }
 
   const yhBase =
     "https://query1.finance" +
@@ -5267,6 +5304,14 @@ function initEvents() {
   document.getElementById(
     "btnGo"
   ).onclick = loadSymbol;
+
+  document.getElementById(
+    "srcSel"
+  ).onchange = e => {
+    st.dataSource = e.target.value;
+    savePrefs();
+    loadSymbol();
+  };
 
   document.getElementById(
     "presetSel"
