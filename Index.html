@@ -525,6 +525,9 @@ canvas {
           class="btn btn-hi"
           id="btnMode">移動時間線</button>
         <button
+          class="btn"
+          id="btnLoupe">🔍 放大鏡</button>
+        <button
           class="btn btn-c"
           id="btnZoomIn">+</button>
         <button
@@ -1073,7 +1076,7 @@ for (const c of CATALOG) {
 }
 
 const PREF_KEY = "gann_web_prefs_v2";
-const SAVED_KEY = "gann_web_saved_v1";
+const SAVED_KEY = "gann_saved_v1";
 const ALERT_KEY = "gann_web_alerts_v1";
 const BARK_KEY = "gann_web_bark_v1";
 const TONE_KEY = "gann_web_tone_v1";
@@ -1100,6 +1103,8 @@ const st = {
   histBars: 120,
   panOff: 0,
   moveLine: true,
+  loupeOn: false,
+  ptrPt: null,
   reqId: 0,
   pillBox: null,
   acTimer: null,
@@ -1332,7 +1337,8 @@ function savePrefs() {
       showHarm: st.showHarm,
       volMult: st.volMult,
       histBars: st.histBars,
-      moveLine: st.moveLine
+      moveLine: st.moveLine,
+      dataSource: st.dataSource
     };
     localStorage.setItem(
       PREF_KEY,
@@ -3721,66 +3727,94 @@ function focusHarmonic() {
   drawChart();
 }
 
-function priceAtBar(bar) {
-  if (!st.candles.length) return 0;
-  if (bar >= 0 &&
-    bar < st.candles.length) {
-    return st.candles[bar].close;
+function drawLoupe(
+  ctx,
+  cv,
+  W,
+  H,
+  plotW,
+  plotH,
+  actB
+) {
+  if (!st.loupeOn || !st.ptrPt) {
+    return;
   }
-  if (st.res) {
-    const dt = barTimeDelta(
-      st.candles,
-      st.res.anchor.index,
-      bar,
-      st.interval,
-      st.res.effTm
-    );
-    const s = st.res.isUp ? 1 : -1;
-    return Math.max(
-      0,
-      st.res.anchor.price +
-        s * st.res.vol * dt
-    );
-  }
-  return st.candles[
-    st.candles.length - 1
-  ].close;
-}
-
-function fullDateAtBar(bar) {
-  if (!st.candles.length) {
-    return "--";
-  }
-  const d = dateForIndex(
-    st.candles,
-    bar,
-    st.interval
+  const fx = st.ptrPt.x;
+  const fy = st.ptrPt.y;
+  const r = 132;
+  const zoom = 2.4;
+  const lx = Math.max(
+    r + 8,
+    Math.min(plotW - r - 8, fx)
   );
-  return fmtDate(
-    d,
-    isIntraIv(st.interval)
+  const ly = fy > r * 2 + 24
+    ? fy - r - 20
+    : Math.min(
+      plotH - r - 8,
+      fy + r + 20
+    );
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(lx, ly, r, 0, Math.PI * 2);
+  ctx.fillStyle = "#090b10";
+  ctx.fill();
+  ctx.clip();
+
+  const dpr = cv.width / W;
+  const sw = (r * 2 / zoom) * dpr;
+  const sh = (r * 2 / zoom) * dpr;
+  const sx =
+    (fx - r / zoom) * dpr;
+  const sy =
+    (fy - r / zoom) * dpr;
+  ctx.drawImage(
+    cv,
+    sx,
+    sy,
+    sw,
+    sh,
+    lx - r,
+    ly - r,
+    r * 2,
+    r * 2
   );
-}
+  ctx.restore();
 
-function shortDateAtBar(bar) {
-  const full = fullDateAtBar(bar);
-  if (isIntraIv(st.interval)) {
-    return full;
-  }
-  if (full.length < 10) return full;
-  return st.interval === "1mo"
-    ? full.slice(0, 7)
-    : full.slice(5);
-}
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(lx, ly, r, 0, Math.PI * 2);
+  ctx.strokeStyle = "#a855f7";
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
 
-function fmtAxisP(p) {
-  if (p >= 10000) {
-    return p.toFixed(0);
+  let info = "未來延伸區";
+  if (actB >= 0 &&
+    actB < st.candles.length) {
+    const c = st.candles[actB];
+    info = "高:" + fmt(c.high) +
+      " 低:" + fmt(c.low) +
+      " 收:" + fmt(c.close);
   }
-  if (p >= 1000) {
-    return p.toFixed(1);
-  }
-  return p.toFixed(2);
+  ctx.fillStyle = "#7e22ce";
+  drawRounded(
+    ctx,
+    lx - 86,
+    ly + r - 10,
+    172,
+    22,
+    5
+  );
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(
+    info,
+    lx,
+    ly + r + 5
+  );
+  ctx.restore();
 }
 
 function drawRounded(
@@ -3793,81 +3827,105 @@ function drawRounded(
 ) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(
-    x + w, y, x + w, y + r
+  ctx.arcTo(
+    x + w, y, x + w, y + h, r
   );
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(
-    x + w, y + h, x + w - r, y + h
+  ctx.arcTo(
+    x + w, y + h, x, y + h, r
   );
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(
-    x, y + h, x, y + h - r
+  ctx.arcTo(
+    x, y + h, x, y, r
   );
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(
-    x, y, x + r, y
+  ctx.arcTo(
+    x, y, x + w, y, r
   );
   ctx.closePath();
+}
+
+function fmtAxisP(p) {
+  if (p >= 10000) {
+    return p.toFixed(0);
+  }
+  if (p >= 1000) {
+    return p.toFixed(1);
+  }
+  return p.toFixed(2);
+}
+
+function priceAtBar(bar) {
+  if (!st.candles.length) return 0;
+  if (bar >= 0 &&
+    bar < st.candles.length) {
+    return st.candles[bar].close;
+  }
+  const r = st.res;
+  if (r) {
+    const dt = barTimeDelta(
+      st.candles,
+      r.anchor.index,
+      bar,
+      st.interval,
+      r.effTm
+    );
+    const s = r.isUp ? 1 : -1;
+    return Math.max(
+      0,
+      r.anchor.price +
+        s * r.vol * dt
+    );
+  }
+  return st.candles[
+    st.candles.length - 1
+  ].close;
 }
 
 function drawChart() {
   const cv = document.getElementById(
     "cv"
   );
+  const box = document.getElementById(
+    "cWrap"
+  );
   const dpr =
     window.devicePixelRatio || 1;
-  const rect =
-    cv.getBoundingClientRect();
-  cv.width = rect.width * dpr;
-  cv.height = rect.height * dpr;
+  const W = box.clientWidth;
+  const H = box.clientHeight;
+  cv.width = W * dpr;
+  cv.height = H * dpr;
   const ctx = cv.getContext("2d");
   ctx.scale(dpr, dpr);
-  const W = rect.width;
-  const H = rect.height;
   ctx.clearRect(0, 0, W, H);
+
   if (!st.candles.length) return;
-
   const rightW = 58;
-  const botH = 30;
-  const plotW = Math.max(
-    1,
-    W - rightW
-  );
-  const plotH = Math.max(
-    1,
-    H - botH
-  );
+  const botH = 28;
+  const plotW = Math.max(1, W - rightW);
+  const plotH = Math.max(1, H - botH);
 
-  const lastH =
-    st.candles.length - 1;
+  const lastH = st.candles.length - 1;
   const vr = getVisRange();
   const startB = vr.startB;
+  const endH = vr.endH;
   const endB = vr.endB;
 
   document.getElementById(
     "btnHistBack"
-  ).style.display =
-    startB > 0
-      ? "inline-block" : "none";
-  const hasPan = st.panOff > 0;
+  ).style.display = startB > 0
+    ? "inline-block" : "none";
   document.getElementById(
     "btnHistFwd"
-  ).style.display =
-    hasPan
-      ? "inline-block" : "none";
+  ).style.display = st.panOff > 0
+    ? "inline-block" : "none";
   document.getElementById(
     "btnLatest"
-  ).style.display =
-    hasPan
-      ? "inline-block" : "none";
+  ).style.display = st.panOff > 0
+    ? "inline-block" : "none";
 
   let minP = Infinity;
   let maxP = -Infinity;
   for (
     let i = startB;
-    i <= vr.endH;
+    i <= endH;
     i++
   ) {
     if (st.candles[i].low < minP) {
@@ -3877,24 +3935,25 @@ function drawChart() {
       maxP = st.candles[i].high;
     }
   }
-  if (st.panOff === 0 && st.res) {
-    const r1 = st.res.rays.find(
+  const r = st.res;
+  if (st.panOff === 0 && r) {
+    const r1 = r.rays.find(
       x => x.primary
     );
     const lp =
-      r1.pts[r1.pts.length - 1].p;
-    if (lp > 0 && lp < maxP * 2.2) {
-      maxP = Math.max(maxP, lp);
-      minP = Math.min(minP, lp);
+      r1?.pts[r1.pts.length - 1];
+    if (lp && lp.p > 0 &&
+      lp.p < maxP * 2.2) {
+      maxP = Math.max(maxP, lp.p);
+      minP = Math.min(minP, lp.p);
     }
   }
-  if (st.showHarm &&
-    st.res?.harm) {
-    const hm = st.res.harm;
-    const xI = hm.nodes[0].index;
-    if (hm.dIdx >= startB &&
+  if (st.showHarm && r?.harm) {
+    const h = r.harm;
+    const xI = h.nodes[0].index;
+    if (h.dIdx >= startB &&
       xI <= endB) {
-      for (const nd of hm.nodes) {
+      for (const nd of h.nodes) {
         minP = Math.min(
           minP,
           nd.price
@@ -3904,32 +3963,28 @@ function drawChart() {
           nd.price
         );
       }
-      minP = Math.min(
-        minP,
-        hm.przLo
-      );
-      maxP = Math.max(
-        maxP,
-        hm.przHi
-      );
+      minP = Math.min(minP, h.przLo);
+      maxP = Math.max(maxP, h.przHigh);
     }
   }
-  if (maxP <= minP) maxP = minP + 1;
+  if (maxP <= minP) {
+    maxP = minP + 1;
+  }
   const pad = (maxP - minP) * 0.08;
   minP = Math.max(0, minP - pad);
   maxP += pad;
 
-  const spanB = Math.max(
+  const span = Math.max(
     1,
     endB - startB
   );
   const xOf = b =>
-    ((b - startB) / spanB) *
-      (plotW - 14) + 7;
+    ((b - startB) / span) *
+    (plotW - 12) + 6;
   const yOf = p =>
     plotH -
     ((p - minP) / (maxP - minP)) *
-      (plotH - 18) - 9;
+    (plotH - 16) - 8;
 
   ctx.strokeStyle =
     "rgba(255,255,255,0.08)";
@@ -3942,7 +3997,7 @@ function drawChart() {
     const p = minP +
       (maxP - minP) * ratio;
     const y = plotH -
-      ratio * (plotH - 18) - 9;
+      ratio * (plotH - 16) - 8;
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(plotW, y);
@@ -3955,26 +4010,41 @@ function drawChart() {
   }
 
   for (let i = 0; i <= 4; i++) {
-    const b = startB +
-      Math.floor((spanB * i) / 4);
+    const b = Math.round(
+      startB + (span * i) / 4
+    );
     const x = xOf(b);
-    if (i > 0 && i < 4) {
+    if (i >= 1 && i <= 3) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, plotH);
       ctx.stroke();
     }
-    if (x >= 24 && x <= plotW - 24) {
+    if (x >= 22 && x <= plotW - 22) {
+      const fullD = fmtDate(
+        dateForIndex(
+          st.candles,
+          b,
+          st.interval
+        ),
+        isIntraIv(st.interval)
+      );
+      const shortD =
+        isIntraIv(st.interval)
+          ? fullD
+          : (st.interval === "1mo"
+            ? fullD.slice(0, 7)
+            : fullD.slice(5));
       ctx.fillText(
-        shortDateAtBar(b),
+        shortD,
         x,
-        plotH + 18
+        plotH + 17
       );
     }
   }
 
   ctx.strokeStyle =
-    "rgba(255,255,255,0.22)";
+    "rgba(255,255,255,0.25)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, plotH);
@@ -3987,16 +4057,16 @@ function drawChart() {
     lastH <= endB) {
     const xNow = xOf(lastH);
     ctx.fillStyle =
-      "rgba(59,130,246,0.09)";
+      "rgba(59,130,246,0.08)";
     ctx.fillRect(
       xNow,
       0,
       Math.max(0, plotW - xNow),
       plotH
     );
+    ctx.setLineDash([4, 4]);
     ctx.strokeStyle =
       "rgba(255,255,255,0.35)";
-    ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(xNow, 0);
     ctx.lineTo(xNow, plotH);
@@ -4004,22 +4074,23 @@ function drawChart() {
     ctx.setLineDash([]);
   }
 
-  if (st.res) {
+  if (r) {
     if (st.showGrid) {
-      for (const lv of st.res.pcts) {
+      ctx.textAlign = "left";
+      for (const lv of r.pcts) {
         if (lv.price < minP ||
           lv.price > maxP) {
           continue;
         }
         const y = yOf(lv.price);
-        const is50 =
-          Math.abs(lv.ratio - 0.5) <
-          0.01;
+        const is50 = Math.abs(
+          lv.ratio - 0.5
+        ) < 0.01;
         ctx.strokeStyle = is50
           ? "rgba(250,204,21,0.6)"
           : (lv.isMajor
-            ? "rgba(99,102,241,0.5)"
-            : "rgba(99,102,241,0.22)");
+            ? "rgba(129,140,248,0.45)"
+            : "rgba(129,140,248,0.2)");
         ctx.lineWidth =
           is50 ? 1.4 : 0.8;
         ctx.setLineDash(
@@ -4032,9 +4103,7 @@ function drawChart() {
         if (lv.isMajor) {
           ctx.fillStyle =
             ctx.strokeStyle;
-          ctx.textAlign = "left";
-          ctx.font =
-            "10px sans-serif";
+          ctx.font = "9px sans-serif";
           ctx.fillText(
             lv.label,
             6,
@@ -4046,7 +4115,7 @@ function drawChart() {
     }
 
     if (st.showFib) {
-      for (const f of st.res.fibs) {
+      for (const f of r.fibs) {
         if (f.price < minP ||
           f.price > maxP) {
           continue;
@@ -4054,7 +4123,7 @@ function drawChart() {
         const y = yOf(f.price);
         ctx.strokeStyle = f.conf
           ? "rgba(192,132,252,0.8)"
-          : "rgba(148,163,184,0.3)";
+          : "rgba(148,163,184,0.35)";
         ctx.lineWidth =
           f.conf ? 1.5 : 0.8;
         ctx.setLineDash([3, 3]);
@@ -4066,7 +4135,8 @@ function drawChart() {
       ctx.setLineDash([]);
     }
 
-    for (const h of st.res.hits) {
+    ctx.textAlign = "center";
+    for (const h of r.hits) {
       if (h.targetIndex < startB ||
         h.targetIndex > endB) {
         continue;
@@ -4078,8 +4148,9 @@ function drawChart() {
           ? "#fb923c"
           : "rgba(250,204,21,0.5)");
       ctx.strokeStyle = col;
-      ctx.lineWidth =
-        h.isMajor ? 2 : 1.2;
+      ctx.lineWidth = h.isMajor
+        ? 2 : (h.strength >= 2
+          ? 1.5 : 1);
       ctx.setLineDash(
         h.isMajor ? [] : [5, 3]
       );
@@ -4088,37 +4159,36 @@ function drawChart() {
       ctx.lineTo(x, plotH);
       ctx.stroke();
       ctx.fillStyle = col;
-      ctx.textAlign = "center";
       ctx.font = "10px sans-serif";
       const tag = h.isMajor
         ? (isIntraIv(st.interval)
           ? "◎共振" : "◎大周期")
         : (h.strength >= 2
           ? "★轉勢" : "轉");
-      ctx.fillText(tag, x, 11);
+      ctx.fillText(tag, x, 10);
     }
     ctx.setLineDash([]);
 
-    if (st.showHarm &&
-      st.res.harm) {
-      const hm = st.res.harm;
-      const pts = hm.nodes.map(
-        n => ({
-          x: xOf(n.index),
-          y: yOf(n.price),
-          l: n.l,
-          idx: n.index
-        })
-      );
-      ctx.fillStyle = hm.isBull
-        ? "rgba(52,211,153,0.16)"
-        : "rgba(244,114,182,0.16)";
+    if (st.showHarm && r.harm) {
+      const h = r.harm;
+      const pts = h.nodes.map(n => ({
+        x: xOf(n.index),
+        y: yOf(n.price),
+        l: n.l,
+        i: n.index
+      }));
+      const col = h.isBull
+        ? "52,211,153"
+        : "244,114,182";
+      ctx.fillStyle =
+        "rgba(" + col + ",0.16)";
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       ctx.lineTo(pts[1].x, pts[1].y);
       ctx.lineTo(pts[2].x, pts[2].y);
       ctx.closePath();
       ctx.fill();
+
       ctx.beginPath();
       ctx.moveTo(pts[2].x, pts[2].y);
       ctx.lineTo(pts[3].x, pts[3].y);
@@ -4126,12 +4196,11 @@ function drawChart() {
       ctx.closePath();
       ctx.fill();
 
-      const col = hm.isBull
-        ? "#34d399" : "#f472b6";
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle =
+        "rgba(" + col + ",0.9)";
+      ctx.lineWidth = 1.5;
       ctx.setLineDash(
-        hm.done ? [] : [4, 3]
+        h.done ? [] : [4, 3]
       );
       ctx.beginPath();
       pts.forEach((p, idx) => {
@@ -4143,49 +4212,47 @@ function drawChart() {
       });
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = col;
-      ctx.textAlign = "center";
-      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle =
+        "rgb(" + col + ")";
       for (const p of pts) {
-        if (p.idx >= startB &&
-          p.idx <= endB) {
+        if (p.i >= startB &&
+          p.i <= endB) {
           ctx.fillText(
             p.l,
             p.x,
-            p.y - 8
+            p.y - 6
           );
         }
       }
     }
 
     if (st.showSwing &&
-      st.res.mechSwings?.length >= 2) {
+      r.mechSwings.length >= 2) {
       ctx.strokeStyle =
         "rgba(250,204,21,0.85)";
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      st.res.mechSwings.forEach(
-        (s, idx) => {
-          const sx = xOf(s.index);
-          const sy = yOf(s.price);
-          if (idx === 0) {
-            ctx.moveTo(sx, sy);
-          } else {
-            ctx.lineTo(sx, sy);
-          }
+      r.mechSwings.forEach((s, idx) => {
+        const sx = xOf(s.index);
+        const sy = yOf(s.price);
+        if (idx === 0) {
+          ctx.moveTo(sx, sy);
+        } else {
+          ctx.lineTo(sx, sy);
         }
-      );
+      });
       ctx.stroke();
-      for (const s of
-        st.res.mechSwings) {
+      for (const s of r.mechSwings) {
         if (s.index >= startB &&
           s.index <= endB) {
+          const sx = xOf(s.index);
+          const sy = yOf(s.price);
           ctx.fillStyle = s.isHigh
             ? "#fb923c" : "#34d399";
           ctx.beginPath();
           ctx.arc(
-            xOf(s.index),
-            yOf(s.price),
+            sx,
+            sy,
             3,
             0,
             Math.PI * 2
@@ -4195,22 +4262,21 @@ function drawChart() {
       }
     }
 
-    for (const ray of st.res.rays) {
+    ctx.textAlign = "right";
+    for (const ray of r.rays) {
       if (ray.pts.length < 2) {
         continue;
       }
-      const is1 = ray.primary;
-      const is2 =
-        ray.name === "2x1" ||
+      const is2 = ray.name === "2x1" ||
         ray.name === "1x2";
-      const col = is1
+      const col = ray.primary
         ? "#facc15"
         : (is2
           ? "rgba(56,189,248,0.75)"
           : "rgba(45,212,191,0.32)");
       ctx.strokeStyle = col;
       ctx.lineWidth =
-        is1 ? 2.1 : 1.0;
+        ray.primary ? 2 : 1;
       ctx.beginPath();
       ray.pts.forEach((pt, idx) => {
         const x = xOf(pt.i);
@@ -4229,23 +4295,17 @@ function drawChart() {
         lp.p >= minP &&
         lp.p <= maxP) {
         ctx.fillStyle = col;
-        ctx.textAlign = "right";
-        ctx.font = "10px sans-serif";
         ctx.fillText(
           ray.name,
           plotW - 4,
-          yOf(lp.p)
+          yOf(lp.p) + 3
         );
       }
     }
   }
 
-  const drawEnd = Math.min(
-    endB,
-    lastH
-  );
-  const stepW = plotW / spanB;
-  const bw = Math.max(
+  const stepW = plotW / span;
+  const bodyW = Math.max(
     2,
     Math.min(10, stepW * 0.65)
   );
@@ -4255,7 +4315,7 @@ function drawChart() {
     ctx.beginPath();
     for (
       let i = startB;
-      i <= drawEnd;
+      i <= endH;
       i++
     ) {
       const x = xOf(i);
@@ -4272,7 +4332,7 @@ function drawChart() {
   } else {
     for (
       let i = startB;
-      i <= drawEnd;
+      i <= endH;
       i++
     ) {
       const c = st.candles[i];
@@ -4281,6 +4341,7 @@ function drawChart() {
       const col = up
         ? "#22c55e" : "#ef4444";
       ctx.strokeStyle = col;
+      ctx.fillStyle = col;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, yOf(c.high));
@@ -4288,43 +4349,35 @@ function drawChart() {
       ctx.stroke();
       const yO = yOf(c.open);
       const yC = yOf(c.close);
-      ctx.fillStyle = col;
+      const top = Math.min(yO, yC);
+      const h = Math.max(
+        1.5,
+        Math.abs(yC - yO)
+      );
       ctx.fillRect(
-        x - bw / 2,
-        Math.min(yO, yC),
-        bw,
-        Math.max(
-          1.5,
-          Math.abs(yC - yO)
-        )
+        x - bodyW / 2,
+        top,
+        bodyW,
+        h
       );
     }
   }
 
-  if (st.res) {
-    const a = st.res.anchor;
-    if (a.index >= startB &&
-      a.index <= endB) {
-      const ax = xOf(a.index);
-      const ay = yOf(a.price);
-      ctx.fillStyle = "#facc15";
-      ctx.beginPath();
-      ctx.arc(
-        ax,
-        ay,
-        5,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
-      ctx.textAlign = "center";
-      ctx.font = "bold 11px sans-serif";
-      ctx.fillText(
-        "起點",
-        ax,
-        ay + 15
-      );
-    }
+  if (r &&
+    r.anchor.index >= startB &&
+    r.anchor.index <= endB) {
+    const ax = xOf(r.anchor.index);
+    const ay = yOf(r.anchor.price);
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = "center";
+    ctx.fillText(
+      "起點",
+      ax,
+      ay + 14
+    );
   }
 
   const rawAct =
@@ -4337,18 +4390,17 @@ function drawChart() {
   const actX = xOf(actB);
   const actP = priceAtBar(actB);
   const isFut = actB > lastH;
-  const pinCol = isFut
-    ? "#fb923c" : "#38bdf8";
+  const pillBg = isFut
+    ? "#f97316" : "#38bdf8";
 
-  ctx.strokeStyle = pinCol;
+  ctx.strokeStyle = pillBg;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(actX, 0);
   ctx.lineTo(actX, plotH);
   ctx.stroke();
 
-  if (actP >= minP &&
-    actP <= maxP) {
+  if (actP >= minP && actP <= maxP) {
     const actY = yOf(actP);
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -4357,7 +4409,7 @@ function drawChart() {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = pinCol;
+    ctx.fillStyle = pillBg;
     ctx.beginPath();
     ctx.arc(
       actX,
@@ -4368,10 +4420,9 @@ function drawChart() {
     );
     ctx.fill();
 
-    const pLbl = fmtAxisP(actP);
     const py = Math.max(
-      11,
-      Math.min(plotH - 11, actY)
+      10,
+      Math.min(plotH - 10, actY)
     );
     drawRounded(
       ctx,
@@ -4381,73 +4432,92 @@ function drawChart() {
       18,
       4
     );
-    ctx.fillStyle = pinCol;
     ctx.fill();
     ctx.fillStyle = "#000";
     ctx.font = "bold 10px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
-      pLbl,
+      fmtAxisP(actP),
       plotW + rightW / 2,
-      py + 3.5
+      py + 3
     );
   }
 
-  const dFull = fullDateAtBar(actB);
-  const pillW = isIntraIv(
-    st.interval
-  ) ? 132 : 122;
-  const pillH = 22;
-  const px = Math.max(
+  const fullD = fmtDate(
+    dateForIndex(
+      st.candles,
+      actB,
+      st.interval
+    ),
+    isIntraIv(st.interval)
+  );
+  const pillW =
+    isIntraIv(st.interval)
+      ? 116 : 108;
+  const pillX = Math.max(
     pillW / 2 + 2,
     Math.min(
       plotW - pillW / 2 - 2,
       actX
     )
   );
-  const py = plotH + 4;
+  const pillY = plotH + 4;
   st.pillBox = {
-    x: px - pillW / 2,
-    y: py,
+    x: pillX - pillW / 2,
+    y: pillY,
     w: pillW,
-    h: pillH
+    h: 20
   };
-
+  ctx.fillStyle = pillBg;
   drawRounded(
     ctx,
     st.pillBox.x,
-    st.pillBox.y,
+    pillY,
     pillW,
-    pillH,
+    20,
     5
   );
-  ctx.fillStyle = pinCol;
   ctx.fill();
   ctx.fillStyle = "#000";
   ctx.font = "bold 10px sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(
-    "◀ " + dFull + " ▶",
-    px,
-    py + 14.5
+    "◀ " + fullD + " ▶",
+    pillX,
+    pillY + 13
   );
 
-  updateHud(actB, dFull);
+  updateHud(actB);
+  drawLoupe(
+    ctx,
+    cv,
+    W,
+    H,
+    plotW,
+    plotH,
+    actB
+  );
 }
 
-function updateHud(idx, dFull) {
+function updateHud(idx) {
   const lastI =
     st.candles.length - 1;
-  const head = st.name
-    ? st.code + " " + st.name + " | "
-    : st.code + " | ";
+  const dStr = fmtDate(
+    dateForIndex(
+      st.candles,
+      idx,
+      st.interval
+    ),
+    isIntraIv(st.interval)
+  );
   const pTxt = idx <= lastI
-    ? "收 " +
-      fmt(st.candles[idx].close)
+    ? "收 " + fmt(
+      st.candles[idx].close
+    )
     : "未來+" + (idx - lastI) +
       unitNameOf(
         st.interval,
-        st.res?.effTm || "trading"
+        st.timeMode
       );
   let gTxt = "";
   if (st.res) {
@@ -4466,194 +4536,585 @@ function updateHud(idx, dFull) {
     );
     gTxt = " | 1x1:" + fmt(p1);
   }
+  const titleHead = st.name
+    ? st.code + " " + st.name
+    : st.code;
   document.getElementById(
     "hudTxt"
   ).textContent =
-    head + dFull + " " + pTxt + gTxt;
+    titleHead + " | " + dStr +
+    " " + pTxt + gTxt;
+  document.getElementById(
+    "btnSetAnc"
+  ).style.display =
+    (st.selBar != null &&
+      st.selBar <= lastI)
+      ? "inline-block" : "none";
 }
 
-function unlockWebAudio() {
+function stepBar(delta) {
+  if (!st.candles.length) return;
+  const lastH =
+    st.candles.length - 1;
+  const maxE = lastH + st.horizon;
+  const cur =
+    st.selBar != null
+      ? st.selBar : lastH;
+  const next = Math.max(
+    0,
+    Math.min(maxE, cur + delta)
+  );
+  st.selBar = next;
+  const vr = getVisRange();
+  const maxP = maxPanLimit();
+  if (next < vr.startB) {
+    st.panOff = Math.min(
+      maxP,
+      st.panOff + (vr.startB - next)
+    );
+  } else if (next > vr.endB) {
+    st.panOff = Math.max(
+      0,
+      st.panOff - (next - vr.endB)
+    );
+  }
+  drawChart();
+}
+
+function setSegVal(id, val) {
+  const el = document.getElementById(
+    id
+  );
+  el.querySelectorAll("button")
+    .forEach(b => {
+      b.classList.toggle(
+        "on",
+        b.dataset.v === val
+      );
+    });
+}
+
+function bindSeg(id, cb) {
+  const el = document.getElementById(
+    id
+  );
+  el.querySelectorAll("button")
+    .forEach(b => {
+      b.onclick = () => {
+        el.querySelectorAll("button")
+          .forEach(x =>
+            x.classList.remove("on")
+          );
+        b.classList.add("on");
+        cb(b.dataset.v);
+      };
+    });
+}
+
+function syncModeBtn() {
+  const btn = document.getElementById(
+    "btnMode"
+  );
+  if (st.moveLine) {
+    btn.textContent = "移動時間線";
+    btn.className = "btn btn-hi";
+  } else {
+    btn.textContent = "拖動歷史";
+    btn.className = "btn btn-m";
+  }
+}
+
+function bindEvents() {
+  bindSeg("mktSeg", v => {
+    st.market = v;
+    document.getElementById(
+      "codeInp"
+    ).value = v === "hk"
+      ? "^HSI" : "^IXIC";
+    loadSymbol();
+  });
+  bindSeg("stySeg", v => {
+    st.style = v;
+    savePrefs();
+    drawChart();
+  });
+  bindSeg("intSeg", v => {
+    st.interval = v;
+    syncControlsUI();
+    savePrefs();
+    loadSymbol();
+  });
+  bindSeg("horSeg", v => {
+    st.horizon = Number(v);
+    savePrefs();
+    runAnalysis();
+  });
+  bindSeg("dirSeg", v => {
+    st.dir = v;
+    savePrefs();
+    runAnalysis();
+  });
+  bindSeg("tModeSeg", v => {
+    st.timeMode = v;
+    savePrefs();
+    runAnalysis();
+  });
+
+  document.getElementById(
+    "btnHsi"
+  ).onclick = () => {
+    st.market = "hk";
+    setSegVal("mktSeg", "hk");
+    document.getElementById(
+      "codeInp"
+    ).value = "^HSI";
+    loadSymbol();
+  };
+  document.getElementById(
+    "btnIxic"
+  ).onclick = () => {
+    st.market = "us";
+    setSegVal("mktSeg", "us");
+    document.getElementById(
+      "codeInp"
+    ).value = "^IXIC";
+    loadSymbol();
+  };
+  document.getElementById(
+    "presetSel"
+  ).onchange = e => {
+    const val = e.target.value;
+    if (!val) return;
+    const [sym, mkt] =
+      val.split("|");
+    st.market = mkt;
+    setSegVal("mktSeg", mkt);
+    document.getElementById(
+      "codeInp"
+    ).value = sym;
+    loadSymbol();
+  };
+  document.getElementById(
+    "btnDelSaved"
+  ).onclick = () => {
+    st.saved = st.saved.filter(
+      x => x.s !== st.code
+    );
+    persistSaved();
+    fillPresets();
+  };
+  document.getElementById(
+    "btnGo"
+  ).onclick = loadSymbol;
+  document.getElementById(
+    "srcSel"
+  ).onchange = e => {
+    st.dataSource = e.target.value;
+    savePrefs();
+    loadSymbol();
+  };
+
+  const inp = document.getElementById(
+    "codeInp"
+  );
+  inp.oninput = () => {
+    clearTimeout(st.acTimer);
+    const q = inp.value.trim();
+    if (!q) {
+      document.getElementById(
+        "acBox"
+      ).style.display = "none";
+      return;
+    }
+    st.acTimer = setTimeout(
+      async () => {
+        const list =
+          await searchCandidates(q);
+        renderAcBox(list);
+      },
+      220
+    );
+  };
+  inp.onblur = () => {
+    setTimeout(() => {
+      document.getElementById(
+        "acBox"
+      ).style.display = "none";
+    }, 180);
+  };
+  inp.onkeydown = e => {
+    if (e.key === "Enter") {
+      document.getElementById(
+        "acBox"
+      ).style.display = "none";
+      loadSymbol();
+    }
+  };
+
+  document.getElementById(
+    "togSwing"
+  ).onclick = function() {
+    st.showSwing = !st.showSwing;
+    this.classList.toggle("on");
+    savePrefs();
+    drawChart();
+  };
+  document.getElementById(
+    "togGrid"
+  ).onclick = function() {
+    st.showGrid = !st.showGrid;
+    this.classList.toggle("on");
+    savePrefs();
+    drawChart();
+  };
+  document.getElementById(
+    "togFib"
+  ).onclick = function() {
+    st.showFib = !st.showFib;
+    this.classList.toggle("on");
+    savePrefs();
+    drawChart();
+  };
+  document.getElementById(
+    "togHarm"
+  ).onclick = function() {
+    st.showHarm = !st.showHarm;
+    this.classList.toggle("on");
+    savePrefs();
+    updateCards();
+    drawChart();
+  };
+
+  document.getElementById(
+    "volDn"
+  ).onclick = () => {
+    st.volMult = Math.max(
+      0.4,
+      st.volMult - 0.1
+    );
+    document.getElementById(
+      "volLbl"
+    ).textContent =
+      "波動:" +
+      st.volMult.toFixed(1) + "x";
+    savePrefs();
+    runAnalysis();
+  };
+  document.getElementById(
+    "volUp"
+  ).onclick = () => {
+    st.volMult = Math.min(
+      2.5,
+      st.volMult + 0.1
+    );
+    document.getElementById(
+      "volLbl"
+    ).textContent =
+      "波動:" +
+      st.volMult.toFixed(1) + "x";
+    savePrefs();
+    runAnalysis();
+  };
+
+  document.getElementById(
+    "btnLocHarm"
+  ).onclick = focusHarmonic;
+  document.getElementById(
+    "btnHistBack"
+  ).onclick = () => {
+    const step = Math.max(
+      15,
+      Math.floor(st.histBars / 3)
+    );
+    st.panOff = Math.min(
+      maxPanLimit(),
+      st.panOff + step
+    );
+    drawChart();
+  };
+  document.getElementById(
+    "btnHistFwd"
+  ).onclick = () => {
+    const step = Math.max(
+      15,
+      Math.floor(st.histBars / 3)
+    );
+    st.panOff = Math.max(
+      0,
+      st.panOff - step
+    );
+    drawChart();
+  };
+  document.getElementById(
+    "btnLatest"
+  ).onclick = () => {
+    st.panOff = 0;
+    drawChart();
+  };
+  document.getElementById(
+    "btnMode"
+  ).onclick = () => {
+    st.moveLine = !st.moveLine;
+    syncModeBtn();
+    savePrefs();
+  };
+  document.getElementById(
+    "btnLoupe"
+  ).onclick = function() {
+    st.loupeOn = !st.loupeOn;
+    this.classList.toggle(
+      "on",
+      st.loupeOn
+    );
+    if (!st.loupeOn) {
+      st.ptrPt = null;
+    }
+    drawChart();
+  };
+  document.getElementById(
+    "btnZoomIn"
+  ).onclick = () => {
+    const step =
+      st.histBars <= 45 ? 10 : 25;
+    st.histBars = Math.max(
+      15,
+      st.histBars - step
+    );
+    savePrefs();
+    drawChart();
+  };
+  document.getElementById(
+    "btnZoomOut"
+  ).onclick = () => {
+    const step =
+      st.histBars < 45 ? 10 : 25;
+    st.histBars = Math.min(
+      360,
+      st.histBars + step
+    );
+    savePrefs();
+    drawChart();
+  };
+  document.getElementById(
+    "btnSetAnc"
+  ).onclick = () => {
+    if (st.selBar != null &&
+      st.selBar < st.candles.length) {
+      st.customAnc = st.selBar;
+      runAnalysis();
+    }
+  };
+  document.getElementById(
+    "btnAutoAnc"
+  ).onclick = () => {
+    st.customAnc = null;
+    st.selBar = null;
+    runAnalysis();
+  };
+  document.getElementById(
+    "btnCopy"
+  ).onclick = () => {
+    const txt = document
+      .getElementById("repBody")
+      .textContent;
+    navigator.clipboard
+      ?.writeText(txt);
+    document.getElementById(
+      "btnCopy"
+    ).textContent = "已複製";
+  };
+
+  const cv = document.getElementById(
+    "cv"
+  );
+  let dragX = null;
+  let dragBasePan = 0;
+  let dragAxisMode = false;
+  let moved = false;
+
+  const xToBar = clientX => {
+    const rect =
+      cv.getBoundingClientRect();
+    const vr = getVisRange();
+    const span = Math.max(
+      1,
+      vr.endB - vr.startB
+    );
+    const usable = Math.max(
+      1,
+      rect.width - 70
+    );
+    const rx = (
+      clientX - rect.left - 6
+    ) / usable;
+    return Math.max(
+      vr.startB,
+      Math.min(
+        vr.endB,
+        vr.startB +
+          Math.round(rx * span)
+      )
+    );
+  };
+
+  cv.onpointerdown = e => {
+    if (!st.candles.length) return;
+    cv.setPointerCapture(e.pointerId);
+    const rect =
+      cv.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    st.ptrPt = { x: px, y: py };
+    const pb = st.pillBox;
+    if (pb &&
+      px >= pb.x - 6 &&
+      px <= pb.x + pb.w + 6 &&
+      py >= pb.y - 6 &&
+      py <= pb.y + pb.h + 6) {
+      const mid = pb.x + pb.w / 2;
+      stepBar(px < mid ? -1 : 1);
+      return;
+    }
+    dragX = e.clientX;
+    dragBasePan = st.panOff;
+    dragAxisMode =
+      py >= rect.height - 42;
+    moved = false;
+    if (st.moveLine || dragAxisMode) {
+      st.selBar = xToBar(e.clientX);
+      drawChart();
+    }
+  };
+  cv.onpointermove = e => {
+    const rect =
+      cv.getBoundingClientRect();
+    if (st.loupeOn) {
+      st.ptrPt = {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+      if (dragX === null) {
+        drawChart();
+      }
+    }
+    if (dragX === null) return;
+    const dx = e.clientX - dragX;
+    if (Math.abs(dx) > 3) {
+      moved = true;
+    }
+    if (st.moveLine || dragAxisMode) {
+      const plotW = rect.width - 58;
+      const rx = e.clientX - rect.left;
+      if (rx < 22) {
+        st.panOff = Math.min(
+          maxPanLimit(),
+          st.panOff + 2
+        );
+      } else if (rx > plotW - 22 &&
+        st.panOff > 0) {
+        st.panOff = Math.max(
+          0,
+          st.panOff - 2
+        );
+      }
+      st.selBar = xToBar(e.clientX);
+      drawChart();
+      return;
+    }
+    const vr = getVisRange();
+    const span = Math.max(
+      1,
+      vr.endB - vr.startB
+    );
+    const dBars = Math.round(
+      (dx / (rect.width - 58)) * span
+    );
+    st.panOff = Math.max(
+      0,
+      Math.min(
+        maxPanLimit(),
+        dragBasePan + dBars
+      )
+    );
+    drawChart();
+  };
+  cv.onpointerup = e => {
+    if (dragX !== null && !moved) {
+      st.selBar = xToBar(e.clientX);
+      drawChart();
+    }
+    dragX = null;
+    dragAxisMode = false;
+  };
+  window.onresize = drawChart;
+}
+
+function unlockAudio() {
   try {
-    const Ctx =
-      window.AudioContext ||
-      window.webkitAudioContext;
-    if (!Ctx) return null;
     if (!st.audioCtx) {
-      st.audioCtx = new Ctx();
+      const AC =
+        window.AudioContext ||
+        window.webkitAudioContext;
+      st.audioCtx = new AC();
     }
     if (st.audioCtx.state ===
       "suspended") {
       st.audioCtx.resume();
     }
-    return st.audioCtx;
-  } catch (e) {
-    return null;
-  }
+  } catch (e) {}
 }
 
-function reqSystemNotifyPerm() {
+function requestDesktopNotify() {
   try {
     if ("Notification" in window &&
       Notification.permission ===
-      "default") {
+        "default") {
       Notification.requestPermission();
     }
   } catch (e) {}
 }
 
-function pushSystemNotify(hit) {
+function showDesktopNotify(
+  title,
+  body
+) {
   try {
-    if (!("Notification" in window) ||
-      Notification.permission !==
-      "granted") {
-      return;
-    }
-    const pStr = fmt(
-      hit.triggeredPrice ??
-      hit.targetPrice
-    );
-    const title =
-      "🔔 " + hit.symbol +
-      " 到價 " + pStr;
-    const body =
-      "已" + hit.condition + " " +
-      fmt(hit.targetPrice) +
-      "\n方案：" + hit.planNote;
-    const n = new Notification(
-      title,
-      {
+    if ("Notification" in window &&
+      Notification.permission ===
+        "granted") {
+      new Notification(title, {
         body,
         requireInteraction: true
-      }
-    );
-    n.onclick = () => {
-      window.focus();
-      n.close();
-    };
-  } catch (e) {}
-}
-
-function playWebAlarm() {
-  try {
-    const ctx = unlockWebAudio();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const tone = st.ringTone || "alarm";
-    let freqs = [880, 1175, 880, 1175];
-    let wave = "triangle";
-    let step = 0.16;
-    if (tone === "bell") {
-      freqs = [1046.5, 1318.5, 1568, 2093];
-      wave = "sine";
-      step = 0.22;
-    } else if (tone === "electronic") {
-      freqs = [1400, 950, 1400, 950];
-      wave = "sawtooth";
-      step = 0.13;
-    } else if (tone === "minuet") {
-      freqs = [523.25, 659.25, 783.99, 1046.5];
-      wave = "sine";
-      step = 0.26;
-    }
-    for (let i = 0; i < freqs.length; i++) {
-      const osc =
-        ctx.createOscillator();
-      const gain =
-        ctx.createGain();
-      osc.type = wave;
-      osc.frequency.setValueAtTime(
-        freqs[i],
-        now + i * step
-      );
-      gain.gain.setValueAtTime(
-        tone === "electronic" ? 0.18 : 0.28,
-        now + i * step
-      );
-      gain.gain.exponentialRampToValueAtTime(
-        0.001,
-        now + i * step + step * 0.92
-      );
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + i * step);
-      osc.stop(now + i * step + step);
+      });
     }
   } catch (e) {}
 }
 
-function startWebRingLoop() {
-  clearInterval(st.ringTimer);
-  playWebAlarm();
-  st.ringTimer = setInterval(
-    playWebAlarm,
-    1800
-  );
-}
-
-function initBgWorker() {
+function loadAlertState() {
   try {
-    const code =
-      "setInterval(()=>" +
-      "postMessage('tick'),30000);";
-    const blob = new Blob(
-      [code],
-      {
-        type:
-          "application/javascript"
-      }
+    st.barkKey = localStorage.getItem(
+      BARK_KEY
+    ) || "";
+    st.ringTone = localStorage.getItem(
+      TONE_KEY
+    ) || "alarm";
+    const raw = localStorage.getItem(
+      ALERT_KEY
     );
-    const url =
-      URL.createObjectURL(blob);
-    st.bgWorker = new Worker(url);
-    st.bgWorker.onmessage = () => {
-      pollWebAlerts();
-    };
-  } catch (e) {
-    setInterval(
-      pollWebAlerts,
-      30000
-    );
-  }
-}
-
-function loadAlertsLocal() {
-  try {
-    st.barkKey =
-      localStorage.getItem(BARK_KEY) ||
-      "";
-    st.ringTone =
-      localStorage.getItem(TONE_KEY) ||
-      "alarm";
-    const raw =
-      localStorage.getItem(ALERT_KEY);
     if (raw) {
       st.alerts = JSON.parse(raw);
     }
   } catch (e) {}
-  updateAlertBadge();
-  syncAlertsCloud();
+  document.getElementById(
+    "barkKeyInp"
+  ).value = st.barkKey;
+  document.getElementById(
+    "ringToneSel"
+  ).value = st.ringTone;
+  updateAlertBtnBadge();
 }
 
-function saveAlertsLocal() {
-  try {
-    localStorage.setItem(
-      BARK_KEY,
-      st.barkKey
-    );
-    localStorage.setItem(
-      TONE_KEY,
-      st.ringTone
-    );
-    localStorage.setItem(
-      ALERT_KEY,
-      JSON.stringify(st.alerts)
-    );
-  } catch (e) {}
-  updateAlertBadge();
-  syncAlertsCloud();
-}
-
-function updateAlertBadge() {
+function updateAlertBtnBadge() {
   const cnt = st.alerts.filter(
     a => a.isEnabled && !a.isTriggered
   ).length;
@@ -4664,7 +5125,22 @@ function updateAlertBadge() {
     : "🔔 到價";
 }
 
-async function syncAlertsCloud() {
+async function syncAlertsToCloud() {
+  try {
+    localStorage.setItem(
+      ALERT_KEY,
+      JSON.stringify(st.alerts)
+    );
+    localStorage.setItem(
+      BARK_KEY,
+      st.barkKey
+    );
+    localStorage.setItem(
+      TONE_KEY,
+      st.ringTone
+    );
+  } catch (e) {}
+  updateAlertBtnBadge();
   try {
     await fetch(
       "/.netlify/functions/yahoo" +
@@ -4685,30 +5161,149 @@ async function syncAlertsCloud() {
   } catch (e) {}
 }
 
+function playWebAlarm() {
+  try {
+    unlockAudio();
+    const ctx = st.audioCtx;
+    if (!ctx) return;
+    const tone =
+      st.ringTone || "alarm";
+    const now = ctx.currentTime;
+
+    if (tone === "bell") {
+      [523.25, 659.25, 783.99, 1046.5]
+        .forEach((f, idx) => {
+          const osc =
+            ctx.createOscillator();
+          const gain =
+            ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = f;
+          const t0 = now + idx * 0.14;
+          gain.gain.setValueAtTime(
+            0.22,
+            t0
+          );
+          gain.gain
+            .exponentialRampToValueAtTime(
+              0.001,
+              t0 + 0.55
+            );
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.56);
+        });
+    } else if (tone === "electronic") {
+      for (let i = 0; i < 4; i++) {
+        const osc =
+          ctx.createOscillator();
+        const gain =
+          ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value =
+          i % 2 === 0 ? 1320 : 990;
+        const t0 = now + i * 0.16;
+        gain.gain.setValueAtTime(
+          0.25,
+          t0
+        );
+        gain.gain.setValueAtTime(
+          0.001,
+          t0 + 0.12
+        );
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.13);
+      }
+    } else if (tone === "minuet") {
+      [440, 554.37, 659.25]
+        .forEach((f, idx) => {
+          const osc =
+            ctx.createOscillator();
+          const gain =
+            ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = f;
+          const t0 = now + idx * 0.22;
+          gain.gain.setValueAtTime(
+            0.16,
+            t0
+          );
+          gain.gain
+            .exponentialRampToValueAtTime(
+              0.001,
+              t0 + 0.65
+            );
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.66);
+        });
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const osc =
+          ctx.createOscillator();
+        const gain =
+          ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(
+          0.2,
+          now + i * 0.22
+        );
+        gain.gain.setValueAtTime(
+          0.001,
+          now + i * 0.22 + 0.14
+        );
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.22);
+        osc.stop(
+          now + i * 0.22 + 0.15
+        );
+      }
+    }
+  } catch (e) {}
+}
+
+function startContinuousRing() {
+  stopContinuousRing();
+  playWebAlarm();
+  st.ringTimer = setInterval(
+    playWebAlarm,
+    1800
+  );
+}
+
+function stopContinuousRing() {
+  if (st.ringTimer) {
+    clearInterval(st.ringTimer);
+    st.ringTimer = null;
+  }
+}
+
 function openAlertModal() {
-  document.getElementById(
-    "barkKeyInp"
-  ).value = st.barkKey;
-  document.getElementById(
-    "ringToneSel"
-  ).value = st.ringTone;
-  const last =
-    st.candles[st.candles.length - 1];
-  const curP = last ? last.close : 0;
+  unlockAudio();
+  requestDesktopNotify();
+  const lastP = st.candles.length
+    ? st.candles[
+      st.candles.length - 1
+    ].close : 0;
   document.getElementById(
     "alCurSym"
   ).textContent =
-    st.code + " " + (st.name || "");
+    st.code + " " + st.name;
   document.getElementById(
     "alCurP"
   ).textContent =
-    "現價：" + fmt(curP);
-  const tInp = document.getElementById(
+    "現價：" + fmt(lastP);
+  document.getElementById(
     "alTargetInp"
-  );
-  if (curP > 0) {
-    tInp.value = fmt(curP);
-  }
+  ).value = lastP > 0
+    ? fmt(lastP) : "";
+
   const mSel = document.getElementById(
     "alModeSel"
   );
@@ -4720,62 +5315,50 @@ function openAlertModal() {
     "alQuickFill"
   );
   qBox.innerHTML = "";
-  if (st.res && last) {
+  const addFill = (lbl, val, cls) => {
+    if (!val || val <= 0) return;
+    const b = document
+      .createElement("button");
+    b.className = "btn " + cls;
+    b.textContent =
+      lbl + "(" + fmt(val) + ")";
+    b.onclick = () => {
+      document.getElementById(
+        "alTargetInp"
+      ).value = fmt(val);
+      document.getElementById(
+        "alCondSel"
+      ).value = val >= lastP
+        ? "向上突破" : "向下跌破";
+    };
+    qBox.appendChild(b);
+  };
+
+  if (st.res && st.candles.length) {
     const dt = barTimeDelta(
       st.candles,
       st.res.anchor.index,
-      last.id,
+      st.candles.length - 1,
       st.interval,
       st.res.effTm
     );
     const s = st.res.isUp ? 1 : -1;
-    const p1 = Math.max(
-      0,
-      st.res.anchor.price +
-        s * st.res.vol * dt
-    );
-    const btns = [
-      {
-        lbl: "1x1主線(" +
-          fmt(p1) + ")",
-        val: p1,
-        cls: "btn btn-y"
-      }
-    ];
+    const p1 = st.res.anchor.price +
+      s * st.res.vol * dt;
+    addFill("1x1主線", p1, "btn-y");
     if (st.res.harm) {
-      const hd =
-        (st.res.harm.przLo +
-          st.res.harm.przHi) / 2;
-      btns.push({
-        lbl: "和諧D點(" +
-          fmt(hd) + ")",
-        val: hd,
-        cls: "btn btn-m"
-      });
+      const hd = (
+        st.res.harm.przLo +
+        st.res.harm.przHi
+      ) / 2;
+      addFill("和諧D點", hd, "btn-m");
     }
     if (st.res.stopInfo) {
-      const sp =
-        st.res.stopInfo.price;
-      btns.push({
-        lbl: "擺動止損(" +
-          fmt(sp) + ")",
-        val: sp,
-        cls: "btn btn-del"
-      });
-    }
-    for (const b of btns) {
-      const el = document
-        .createElement("button");
-      el.className = b.cls;
-      el.textContent = b.lbl;
-      el.onclick = () => {
-        tInp.value = fmt(b.val);
-        document.getElementById(
-          "alCondSel"
-        ).value = b.val >= curP
-          ? "向上突破" : "向下跌破";
-      };
-      qBox.appendChild(el);
+      addFill(
+        "擺動止損",
+        st.res.stopInfo.price,
+        "btn-del"
+      );
     }
   }
   renderAlertList();
@@ -4796,30 +5379,29 @@ function renderAlertList() {
   box.innerHTML = "";
   if (!st.alerts.length) {
     box.innerHTML =
-      '<div class="lbl">' +
-      '暫無到價警報，請在上方設定</div>';
+      '<div class="lbl">暫無到價警報' +
+      '</div>';
     return;
   }
   for (const item of st.alerts) {
     const row = document
       .createElement("div");
     row.className = "al-row";
-    const hh = String(
+    const tStr = String(
       item.schedHour ?? 8
-    ).padStart(2, "0");
-    const mm = String(
-      item.schedMinute ?? 30
-    ).padStart(2, "0");
-    const tStr = hh + ":" + mm;
-    const mTag =
+    ).padStart(2, "0") + ":" +
+      String(
+        item.schedMinute ?? 30
+      ).padStart(2, "0");
+    const modeTag =
       item.notifyMode === "scheduled"
         ? "定時" + tStr : "即時";
-    const stTag = item.isTriggered
+    const stTxt = item.isTriggered
       ? "已觸發"
       : (item.isPendingDelivery
         ? "待" + tStr + "派發"
         : (item.isEnabled
-          ? "監控中" : "已停用"));
+          ? "監控中" : "已暫停"));
     const stCol = item.isTriggered
       ? "#fb923c"
       : (item.isPendingDelivery
@@ -4829,305 +5411,158 @@ function renderAlertList() {
     row.innerHTML =
       '<div style="display:flex;' +
       'justify-content:space-between;' +
-      'align-items:center;gap:4px;' +
-      'flex-wrap:wrap">' +
+      'align-items:center">' +
       '<span style="color:#facc15;' +
-      'font-weight:700;font-size:12px">' +
+      'font-weight:700;font-size:13px">' +
       item.symbol + ' ' +
       item.condition + ' ' +
       fmt(item.targetPrice) +
+      ' <span style="font-size:10px;' +
+      'background:#581c87;' +
+      'color:#e9d5ff;padding:1px 5px;' +
+      'border-radius:4px">' +
+      modeTag + '</span>' +
       '</span>' +
-      '<span style="font-size:10px;' +
-      'padding:1px 5px;border-radius:4px;' +
-      'background:#3b0764;color:#d8b4fe">' +
-      mTag + '</span>' +
-      '<span style="font-size:11px;' +
-      'color:' + stCol + '">' +
-      stTag + '</span>' +
-      '</div>' +
+      '<span style="color:' + stCol +
+      ';font-size:11px">' + stTxt +
+      '</span></div>' +
       '<div style="font-size:12px;' +
-      'color:#e2e8f0;line-height:1.45;' +
+      'color:#e2e8f0;' +
       'white-space:pre-wrap">方案：' +
       item.planNote + '</div>';
-
-    const actRow = document
+    const actBar = document
       .createElement("div");
-    actRow.style.cssText =
-      "display:flex;gap:6px;margin-top:2px";
-    const b1 = document
+    actBar.style.display = "flex";
+    actBar.style.gap = "6px";
+    actBar.style.marginTop = "2px";
+
+    const bTog = document
       .createElement("button");
-    b1.className = "btn";
-    b1.textContent = item.isTriggered
-      ? "重新啟用"
+    bTog.className = "btn";
+    bTog.textContent = item.isTriggered
+      ? "重啟"
       : (item.isEnabled
         ? "暫停" : "啟用");
-    b1.onclick = () => {
-      if (item.isTriggered) {
-        item.isTriggered = false;
-        item.isPendingDelivery =
-          false;
-        item.isEnabled = true;
-      } else {
-        item.isEnabled =
-          !item.isEnabled;
-        item.isPendingDelivery =
-          false;
-      }
-      saveAlertsLocal();
+    bTog.onclick = () => {
+      item.isTriggered = false;
+      item.isPendingDelivery = false;
+      item.isEnabled = !item.isEnabled;
+      syncAlertsToCloud();
       renderAlertList();
     };
-    const b2 = document
+
+    const bDel = document
       .createElement("button");
-    b2.className = "btn btn-del";
-    b2.textContent = "刪除";
-    b2.onclick = () => {
+    bDel.className = "btn btn-del";
+    bDel.textContent = "刪除";
+    bDel.onclick = () => {
       st.alerts = st.alerts.filter(
         x => x.id !== item.id
       );
-      saveAlertsLocal();
+      syncAlertsToCloud();
       renderAlertList();
     };
-    actRow.appendChild(b1);
-    actRow.appendChild(b2);
-    row.appendChild(actRow);
+    actBar.appendChild(bTog);
+    actBar.appendChild(bDel);
+    row.appendChild(actBar);
     box.appendChild(row);
   }
 }
 
-async function pollWebAlerts() {
-  const active = st.alerts.filter(
+async function pollCloudAlerts() {
+  const hasActive = st.alerts.some(
     a => a.isEnabled && !a.isTriggered
   );
-  if (!active.length) return;
+  if (!hasActive) return;
   try {
-    await syncAlertsCloud();
     const r = await fetch(
       "/.netlify/functions/yahoo" +
       "?action=check_alerts"
     );
     if (!r.ok) return;
     const j = await r.json();
-    if (Array.isArray(j.alerts)) {
+    if (Array.isArray(j.alerts) &&
+      j.alerts.length > 0) {
       st.alerts = j.alerts;
       localStorage.setItem(
         ALERT_KEY,
         JSON.stringify(st.alerts)
       );
-      updateAlertBadge();
-      if (document.getElementById(
-        "alertModal"
-      ).style.display === "flex") {
-        renderAlertList();
-      }
+      updateAlertBtnBadge();
     }
     if (Array.isArray(j.triggered) &&
       j.triggered.length > 0) {
       const hit = j.triggered[0];
-      document.getElementById(
-        "trigSym"
-      ).textContent =
-        hit.symbol + " " +
-        (hit.name || "");
-      document.getElementById(
-        "trigDetail"
-      ).textContent =
+      const titleStr =
+        "🔔 " + hit.symbol +
+        " 到價警報觸發！";
+      const detStr =
         "已" + hit.condition + " " +
         fmt(hit.targetPrice) +
         "（觸發價：" +
         fmt(
-          hit.triggeredPrice ??
+          hit.triggeredPrice ||
           hit.targetPrice
         ) + "）";
+      document.getElementById(
+        "trigSym"
+      ).textContent =
+        hit.symbol + " " + hit.name;
+      document.getElementById(
+        "trigDetail"
+      ).textContent = detStr;
       document.getElementById(
         "trigPlan"
       ).textContent = hit.planNote;
       document.getElementById(
         "trigModal"
       ).style.display = "flex";
-      startWebRingLoop();
-      pushSystemNotify(hit);
+      startContinuousRing();
+      showDesktopNotify(
+        titleStr,
+        detStr + "\n方案：" +
+          hit.planNote
+      );
     }
   } catch (e) {}
 }
 
-function setSegVal(id, val) {
-  const box = document.getElementById(
-    id
-  );
-  for (const b of
-    box.querySelectorAll("button")) {
-    b.classList.toggle(
-      "on",
-      b.dataset.v === val
-    );
-  }
-}
-
-function bindSeg(id, cb) {
-  const box = document.getElementById(
-    id
-  );
-  box.addEventListener("click", e => {
-    const b =
-      e.target.closest("button");
-    if (!b) return;
-    setSegVal(id, b.dataset.v);
-    cb(b.dataset.v);
-  });
-}
-
-function syncModeBtn() {
-  const b = document.getElementById(
-    "btnMode"
-  );
-  b.textContent = st.moveLine
-    ? "移動時間線" : "拖動歷史";
-  b.className = st.moveLine
-    ? "btn btn-hi" : "btn btn-m";
-}
-
-function ensureBarVisible(bar) {
-  const maxP = maxPanLimit();
-  const vr = getVisRange();
-  if (bar < vr.startB) {
-    st.panOff = Math.min(
-      maxP,
-      st.panOff + (vr.startB - bar)
-    );
-  } else if (bar > vr.endB) {
-    st.panOff = Math.max(
-      0,
-      st.panOff - (bar - vr.endB)
-    );
-  }
-}
-
-function stepBar(delta) {
-  if (!st.candles.length) return;
-  const lastH =
-    st.candles.length - 1;
-  const maxE = lastH + st.horizon;
-  const cur =
-    st.selBar != null
-      ? st.selBar : lastH;
-  const next = Math.max(
-    0,
-    Math.min(maxE, cur + delta)
-  );
-  st.selBar = next;
-  ensureBarVisible(next);
-  document.getElementById(
-    "btnSetAnc"
-  ).style.display = next <= lastH
-    ? "inline-block" : "none";
-  drawChart();
-}
-
 function syncAlertModeUI() {
-  const val = document.getElementById(
+  const mode = document.getElementById(
     "alModeSel"
   ).value;
-  const isSched =
-    val === "scheduled";
-  document.getElementById(
+  const tInp = document.getElementById(
     "alTimeInp"
-  ).style.display =
-    isSched ? "inline-block" : "none";
-  document.getElementById(
+  );
+  const tip = document.getElementById(
     "alModeTip"
-  ).textContent = isSched
-    ? "半夜先暫存，到點再響鬧"
-    : "到價立刻響鬧";
+  );
+  if (mode === "scheduled") {
+    tInp.style.display =
+      "inline-block";
+    tip.textContent =
+      "觸價先暫存，到點再響鬧";
+  } else {
+    tInp.style.display = "none";
+    tip.textContent =
+      "到價立刻響鬧";
+  }
 }
 
-function initEvents() {
-  bindSeg("mktSeg", v => {
-    st.market = v;
-    st.code = v === "hk"
-      ? "^HSI" : "^IXIC";
-    document.getElementById(
-      "codeInp"
-    ).value = st.code;
-    savePrefs();
-    loadSymbol();
-  });
-
-  bindSeg("stySeg", v => {
-    st.style = v;
-    savePrefs();
-    drawChart();
-  });
-
-  bindSeg("intSeg", v => {
-    st.interval = v;
-    document.getElementById(
-      "tModeSeg"
-    ).style.display = isIntraIv(v)
-      ? "none" : "inline-flex";
-    savePrefs();
-    loadSymbol();
-  });
-
-  bindSeg("horSeg", v => {
-    st.horizon = Number(v);
-    st.panOff = 0;
-    savePrefs();
-    runAnalysis();
-  });
-
-  bindSeg("dirSeg", v => {
-    st.dir = v;
-    savePrefs();
-    runAnalysis();
-  });
-
-  bindSeg("tModeSeg", v => {
-    st.timeMode = v;
-    savePrefs();
-    runAnalysis();
-  });
-
+function bindAlertEvents() {
   document.getElementById(
-    "btnHsi"
-  ).onclick = () => {
-    st.market = "hk";
-    st.code = "^HSI";
-    syncControlsUI();
-    loadSymbol();
-  };
-
+    "alModeSel"
+  ).onchange = syncAlertModeUI;
   document.getElementById(
-    "btnIxic"
-  ).onclick = () => {
-    st.market = "us";
-    st.code = "^IXIC";
-    syncControlsUI();
-    loadSymbol();
+    "ringToneSel"
+  ).onchange = e => {
+    st.ringTone = e.target.value;
+    syncAlertsToCloud();
+    playWebAlarm();
   };
-
-  document.getElementById(
-    "btnDelSaved"
-  ).onclick = () => {
-    st.saved = st.saved.filter(
-      x => x.s !== st.code
-    );
-    persistSaved();
-    fillPresets();
-    showMsg(
-      "已從自選移除 " + st.code,
-      true
-    );
-  };
-
   document.getElementById(
     "btnAlerts"
-  ).onclick = () => {
-    unlockWebAudio();
-    reqSystemNotifyPerm();
-    playWebAlarm();
-    openAlertModal();
-  };
-
+  ).onclick = openAlertModal;
   document.getElementById(
     "btnCloseAlert"
   ).onclick = () => {
@@ -5135,60 +5570,25 @@ function initEvents() {
       "alertModal"
     ).style.display = "none";
   };
-
-  document.getElementById(
-    "ringToneSel"
-  ).onchange = e => {
-    st.ringTone = e.target.value;
-    saveAlertsLocal();
-    playWebAlarm();
-  };
-
   document.getElementById(
     "btnTestRing"
-  ).onclick = () => {
-    unlockWebAudio();
-    reqSystemNotifyPerm();
-    playWebAlarm();
-  };
-
+  ).onclick = playWebAlarm;
   document.getElementById(
     "btnSaveBark"
   ).onclick = () => {
     st.barkKey = document
       .getElementById("barkKeyInp")
       .value.trim();
-    saveAlertsLocal();
-    showMsg(
-      "已儲存並同步 iPhone 推播 Key",
-      true
-    );
+    syncAlertsToCloud();
+    document.getElementById(
+      "btnSaveBark"
+    ).textContent = "已儲存";
   };
-
-  document.getElementById(
-    "alModeSel"
-  ).onchange = syncAlertModeUI;
-
-  document.getElementById(
-    "alTargetInp"
-  ).oninput = e => {
-    const val = parseFloat(
-      e.target.value
-    );
-    const last = st.candles[
-      st.candles.length - 1
-    ];
-    if (val > 0 && last) {
-      document.getElementById(
-        "alCondSel"
-      ).value = val >= last.close
-        ? "向上突破" : "向下跌破";
-    }
-  };
-
   document.getElementById(
     "btnAddAlert"
   ).onclick = () => {
+    unlockAudio();
+    requestDesktopNotify();
     const val = parseFloat(
       document.getElementById(
         "alTargetInp"
@@ -5201,14 +5601,18 @@ function initEvents() {
     const mode = document
       .getElementById("alModeSel")
       .value;
-    const tParts = (document
-      .getElementById("alTimeInp")
-      .value || "08:30").split(":");
+    const tParts = (
+      document.getElementById(
+        "alTimeInp"
+      ).value || "08:30"
+    ).split(":");
     const sh = parseInt(
-      tParts[0], 10
+      tParts[0],
+      10
     ) || 8;
     const sm = parseInt(
-      tParts[1], 10
+      tParts[1],
+      10
     ) || 30;
     const note = document
       .getElementById("alNoteInp")
@@ -5217,6 +5621,7 @@ function initEvents() {
       id: String(Date.now()),
       symbol: st.code,
       name: st.name || st.code,
+      market: st.market,
       targetPrice: val,
       condition: cond,
       notifyMode: mode,
@@ -5228,466 +5633,65 @@ function initEvents() {
       isTriggered: false,
       isPendingDelivery: false
     });
-    saveAlertsLocal();
     document.getElementById(
       "alNoteInp"
     ).value = "";
-    unlockWebAudio();
-    reqSystemNotifyPerm();
-    playWebAlarm();
+    syncAlertsToCloud();
     renderAlertList();
   };
-
   document.getElementById(
     "btnAckTrig"
   ).onclick = () => {
-    clearInterval(st.ringTimer);
-    st.ringTimer = null;
+    stopContinuousRing();
     document.getElementById(
       "trigModal"
     ).style.display = "none";
   };
+}
 
+function startBgMonitor() {
+  try {
+    const code =
+      "setInterval(()=>" +
+      "postMessage(1), 30000);";
+    const blob = new Blob(
+      [code],
+      { type: "text/javascript" }
+    );
+    const url =
+      URL.createObjectURL(blob);
+    st.bgWorker = new Worker(url);
+    st.bgWorker.onmessage = () => {
+      pollCloudAlerts();
+    };
+  } catch (e) {
+    setInterval(
+      pollCloudAlerts,
+      30000
+    );
+  }
   document.addEventListener(
     "visibilitychange",
     () => {
-      if (document.visibilityState ===
-        "visible") {
-        pollWebAlerts();
+      if (!document.hidden) {
+        pollCloudAlerts();
       }
     }
   );
-
   window.addEventListener(
     "pointerdown",
-    unlockWebAudio,
-    { passive: true }
-  );
-
-  const inp = document.getElementById(
-    "codeInp"
-  );
-  inp.oninput = () => {
-    clearTimeout(st.acTimer);
-    const q = inp.value.trim();
-    if (!q) {
-      document.getElementById(
-        "acBox"
-      ).style.display = "none";
-      return;
-    }
-    st.acTimer = setTimeout(
-      async () => {
-        const list =
-          await searchCandidates(q);
-        renderAcBox(list);
-      },
-      250
-    );
-  };
-  inp.onblur = () => {
-    setTimeout(() => {
-      document.getElementById(
-        "acBox"
-      ).style.display = "none";
-    }, 180);
-  };
-  inp.onkeydown = e => {
-    if (e.key === "Enter") {
-      document.getElementById(
-        "acBox"
-      ).style.display = "none";
-      loadSymbol();
-    }
-  };
-
-  document.getElementById(
-    "btnGo"
-  ).onclick = loadSymbol;
-
-  document.getElementById(
-    "srcSel"
-  ).onchange = e => {
-    st.dataSource = e.target.value;
-    savePrefs();
-    loadSymbol();
-  };
-
-  document.getElementById(
-    "presetSel"
-  ).onchange = e => {
-    if (!e.target.value) return;
-    const [sym, mkt] =
-      e.target.value.split("|");
-    st.market = mkt;
-    st.code = sym;
-    syncControlsUI();
-    loadSymbol();
-  };
-
-  document.getElementById(
-    "togSwing"
-  ).onclick = e => {
-    st.showSwing = !st.showSwing;
-    e.target.classList.toggle(
-      "on",
-      st.showSwing
-    );
-    savePrefs();
-    drawChart();
-  };
-
-  document.getElementById(
-    "togGrid"
-  ).onclick = e => {
-    st.showGrid = !st.showGrid;
-    e.target.classList.toggle(
-      "on",
-      st.showGrid
-    );
-    savePrefs();
-    drawChart();
-  };
-
-  document.getElementById(
-    "togFib"
-  ).onclick = e => {
-    st.showFib = !st.showFib;
-    e.target.classList.toggle(
-      "on",
-      st.showFib
-    );
-    savePrefs();
-    drawChart();
-  };
-
-  document.getElementById(
-    "togHarm"
-  ).onclick = e => {
-    st.showHarm = !st.showHarm;
-    e.target.classList.toggle(
-      "on",
-      st.showHarm
-    );
-    savePrefs();
-    updateCards();
-    drawChart();
-  };
-
-  document.getElementById(
-    "volDn"
-  ).onclick = () => {
-    st.volMult = Math.max(
-      0.4,
-      +(st.volMult - 0.1).toFixed(1)
-    );
-    syncControlsUI();
-    savePrefs();
-    runAnalysis();
-  };
-
-  document.getElementById(
-    "volUp"
-  ).onclick = () => {
-    st.volMult = Math.min(
-      2.5,
-      +(st.volMult + 0.1).toFixed(1)
-    );
-    syncControlsUI();
-    savePrefs();
-    runAnalysis();
-  };
-
-  document.getElementById(
-    "btnLocHarm"
-  ).onclick = focusHarmonic;
-
-  document.getElementById(
-    "btnHistBack"
-  ).onclick = () => {
-    const step = Math.max(
-      15,
-      Math.floor(st.histBars / 3)
-    );
-    st.panOff = Math.min(
-      maxPanLimit(),
-      st.panOff + step
-    );
-    drawChart();
-  };
-
-  document.getElementById(
-    "btnHistFwd"
-  ).onclick = () => {
-    const step = Math.max(
-      15,
-      Math.floor(st.histBars / 3)
-    );
-    st.panOff = Math.max(
-      0,
-      st.panOff - step
-    );
-    drawChart();
-  };
-
-  document.getElementById(
-    "btnLatest"
-  ).onclick = () => {
-    st.panOff = 0;
-    drawChart();
-  };
-
-  document.getElementById(
-    "btnMode"
-  ).onclick = () => {
-    st.moveLine = !st.moveLine;
-    syncModeBtn();
-    savePrefs();
-  };
-
-  document.getElementById(
-    "btnZoomIn"
-  ).onclick = () => {
-    st.histBars = Math.max(
-      45,
-      st.histBars - 30
-    );
-    savePrefs();
-    drawChart();
-  };
-
-  document.getElementById(
-    "btnZoomOut"
-  ).onclick = () => {
-    st.histBars = Math.min(
-      360,
-      st.histBars + 30
-    );
-    savePrefs();
-    drawChart();
-  };
-
-  document.getElementById(
-    "btnSetAnc"
-  ).onclick = () => {
-    if (st.selBar != null &&
-      st.selBar < st.candles.length) {
-      st.customAnc = st.selBar;
-      runAnalysis();
-    }
-  };
-
-  document.getElementById(
-    "btnAutoAnc"
-  ).onclick = () => {
-    st.customAnc = null;
-    st.selBar = null;
-    document.getElementById(
-      "btnSetAnc"
-    ).style.display = "none";
-    runAnalysis();
-  };
-
-  document.getElementById(
-    "btnCopy"
-  ).onclick = () => {
-    const txt = document.getElementById(
-      "repBody"
-    ).textContent;
-    navigator.clipboard?.writeText(txt);
-    const b = document.getElementById(
-      "btnCopy"
-    );
-    b.textContent = "已複製";
-    setTimeout(() => {
-      b.textContent = "複製報告";
-    }, 1500);
-  };
-
-  const cv = document.getElementById(
-    "cv"
-  );
-  let dragMode = null;
-  let dragStartX = 0;
-  let dragBasePan = 0;
-  let moved = false;
-
-  const barFromX = (x, W) => {
-    const rightW = 58;
-    const plotW = Math.max(
-      1,
-      W - rightW
-    );
-    const vr = getVisRange();
-    const span = Math.max(
-      1,
-      vr.endB - vr.startB
-    );
-    const r = (x - 7) / (plotW - 14);
-    const b = vr.startB +
-      Math.round(r * span);
-    return Math.max(
-      vr.startB,
-      Math.min(vr.endB, b)
-    );
-  };
-
-  cv.addEventListener(
-    "pointerdown",
-    e => {
-      if (!st.candles.length) return;
-      const rect =
-        cv.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      moved = false;
-      dragStartX = x;
-
-      const pb = st.pillBox;
-      if (pb &&
-        x >= pb.x - 6 &&
-        x <= pb.x + pb.w + 6 &&
-        y >= pb.y - 6 &&
-        y <= pb.y + pb.h + 6) {
-        if (x < pb.x + 28) {
-          stepBar(-1);
-          return;
-        }
-        if (x > pb.x + pb.w - 28) {
-          stepBar(1);
-          return;
-        }
-        dragMode = "line";
-        cv.setPointerCapture(
-          e.pointerId
-        );
-        return;
-      }
-
-      const inBotAxis =
-        y >= rect.height - 42;
-      if (st.moveLine || inBotAxis) {
-        dragMode = "line";
-        const b = barFromX(
-          x,
-          rect.width
-        );
-        st.selBar = b;
-        document.getElementById(
-          "btnSetAnc"
-        ).style.display =
-          b < st.candles.length
-            ? "inline-block" : "none";
-        drawChart();
-      } else {
-        dragMode = "pan";
-        dragBasePan = st.panOff;
-      }
-      cv.setPointerCapture(
-        e.pointerId
-      );
-    }
-  );
-
-  cv.addEventListener(
-    "pointermove",
-    e => {
-      if (!dragMode) return;
-      const rect =
-        cv.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      if (Math.abs(x - dragStartX) > 3) {
-        moved = true;
-      }
-      if (dragMode === "line") {
-        const plotW = Math.max(
-          1,
-          rect.width - 58
-        );
-        if (x < 24) {
-          st.panOff = Math.min(
-            maxPanLimit(),
-            st.panOff + 2
-          );
-        } else if (x > plotW - 24 &&
-          st.panOff > 0) {
-          st.panOff = Math.max(
-            0,
-            st.panOff - 2
-          );
-        }
-        const b = barFromX(
-          x,
-          rect.width
-        );
-        st.selBar = b;
-        document.getElementById(
-          "btnSetAnc"
-        ).style.display =
-          b < st.candles.length
-            ? "inline-block" : "none";
-        drawChart();
-      } else if (dragMode === "pan") {
-        const vr = getVisRange();
-        const span = Math.max(
-          1,
-          vr.endB - vr.startB
-        );
-        const usable = Math.max(
-          1,
-          rect.width - 58
-        );
-        const dx = x - dragStartX;
-        const dBars = Math.round(
-          (dx / usable) * span
-        );
-        st.panOff = Math.max(
-          0,
-          Math.min(
-            maxPanLimit(),
-            dragBasePan + dBars
-          )
-        );
-        drawChart();
-      }
-    }
-  );
-
-  cv.addEventListener(
-    "pointerup",
-    e => {
-      if (dragMode === "pan" &&
-        !moved) {
-        const rect =
-          cv.getBoundingClientRect();
-        const b = barFromX(
-          e.clientX - rect.left,
-          rect.width
-        );
-        st.selBar = b;
-        document.getElementById(
-          "btnSetAnc"
-        ).style.display =
-          b < st.candles.length
-            ? "inline-block" : "none";
-        drawChart();
-      }
-      dragMode = null;
-    }
-  );
-
-  window.addEventListener(
-    "resize",
-    drawChart
+    unlockAudio,
+    { once: true }
   );
 }
 
 restoreState();
-loadAlertsLocal();
 fillPresets();
-initEvents();
+loadAlertState();
+bindEvents();
+bindAlertEvents();
+startBgMonitor();
 loadSymbol();
-initBgWorker();
 </script>
 </body>
 </html>
