@@ -3765,27 +3765,48 @@ function drawLoupe(
     r + 8,
     Math.min(plotW - r - 8, fx)
   );
-  const ly = fy > r * 2 + 24
-    ? fy - r - 20
+  const ly = fy > r + 40
+    ? Math.max(
+      r + 8,
+      fy - r - 24
+    )
     : Math.min(
-      plotH - r - 8,
-      fy + r + 20
+      plotH - r - 18,
+      fy + r + 24
     );
 
   ctx.save();
   ctx.beginPath();
   ctx.arc(lx, ly, r, 0, Math.PI * 2);
-  ctx.fillStyle = "#090b10";
+  ctx.fillStyle = "#12161f";
   ctx.fill();
   ctx.clip();
 
   const dpr = cv.width / W;
   const sw = (r * 2 / zoom) * dpr;
   const sh = (r * 2 / zoom) * dpr;
-  const sx =
-    (fx - r / zoom) * dpr;
-  const sy =
-    (fy - r / zoom) * dpr;
+  const maxSx = Math.max(
+    0,
+    plotW * dpr - sw
+  );
+  const maxSy = Math.max(
+    0,
+    plotH * dpr - sh
+  );
+  const sx = Math.max(
+    0,
+    Math.min(
+      maxSx,
+      (fx - r / zoom) * dpr
+    )
+  );
+  const sy = Math.max(
+    0,
+    Math.min(
+      maxSy,
+      (fy - r / zoom) * dpr
+    )
+  );
   ctx.drawImage(
     cv,
     sx,
