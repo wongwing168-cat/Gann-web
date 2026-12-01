@@ -3699,6 +3699,51 @@ function maxPanLimit() {
       Number(st.histBars) <= 360)
       ? Number(st.histBars) : 120;
   const hor = Number(st.horizon) || 60;
+  return Math.max(
+    0,
+    lastH + hor - (hb + hor)
+  );
+}
+
+function focusHarmonic() {
+  if (!st.res?.harm ||
+    !st.candles.length) {
+    return;
+  }
+  const h = st.res.harm;
+  const xIdx = h.nodes[0].index;
+  const dIdx = h.dIdx;
+  const span = Math.max(
+    10,
+    dIdx - xIdx
+  );
+  if (span + 24 > st.histBars) {
+    st.histBars = Math.min(
+      360,
+      span + 30
+    );
+  }
+  const mid = Math.floor(
+    (xIdx + dIdx) / 2
+  );
+  const lastH =
+    st.candles.length - 1;
+  const maxE = lastH + st.horizon;
+  const winL =
+    st.histBars + st.horizon;
+  const desiredEnd =
+    mid + Math.floor(winL / 2);
+  const rawPan = maxE - desiredEnd;
+  st.panOff = Math.max(
+    0,
+    Math.min(maxPanLimit(), rawPan)
+  );
+  if (dIdx >= 0 && dIdx <= maxE) {
+    st.selBar = dIdx;
+  }
+  drawChart();
+}
+
 function fmtVol(v) {
   const n = Number(v);
   if (!isFinite(n) || n <= 0) {
