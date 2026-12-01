@@ -1417,8 +1417,9 @@ function restoreState() {
       if (p.volMult) {
         st.volMult = p.volMult;
       }
-      if (p.histBars) {
-        st.histBars = p.histBars;
+      const hb = Number(p.histBars);
+      if (hb >= 15 && hb <= 360) {
+        st.histBars = hb;
       }
       if (typeof p.moveLine ===
         "boolean") {
@@ -1604,18 +1605,27 @@ async function fetchSeries(sym, iv) {
     "?range=" + rng +
     "&interval=" + iv +
     "&includePrePost=false";
-  const c1 =
+  const cUrls = [
+    "https://corsproxy.io/?" +
+      encodeURIComponent(yhBase),
     "https://api.allorigins.win" +
-    "/raw?url=" +
-    encodeURIComponent(yhBase);
-  const r2 = await fetch(c1);
-  const j2 = await r2.json();
-  const p2 = parseYahooObj(j2, iv);
-  if (p2 && p2.candles.length >= 15) {
-    return {
-      ...p2,
-      src: "Backup-CORS"
-    };
+      "/raw?url=" +
+      encodeURIComponent(yhBase)
+  ];
+  for (const cu of cUrls) {
+    try {
+      const r2 = await fetch(cu);
+      if (!r2.ok) continue;
+      const j2 = await r2.json();
+      const p2 = parseYahooObj(j2, iv);
+      if (p2 &&
+        p2.candles.length >= 15) {
+        return {
+          ...p2,
+          src: "CORS-Backup"
+        };
+      }
+    } catch (e) {}
   }
   throw new Error("無法取得足夠報價");
 }
@@ -1810,7 +1820,7 @@ async function loadSymbol() {
     if (myId !== st.reqId) return;
     showMsg(
       "無法讀取 " + sym +
-      "，請檢查代碼或網絡。"
+      "（可嘗試切換右側「線路」選單）"
     );
   }
   if (myId === st.reqId) {
@@ -3656,12 +3666,16 @@ function getVisRange() {
     0,
     st.candles.length - 1
   );
-  const maxE = lastH + st.horizon;
-  const winL =
-    st.histBars + st.horizon;
+  const hb =
+    (Number(st.histBars) >= 15 &&
+      Number(st.histBars) <= 360)
+      ? Number(st.histBars) : 120;
+  const hor = Number(st.horizon) || 60;
+  const maxE = lastH + hor;
+  const winL = hb + hor;
   const endB = Math.max(
     Math.min(maxE, winL),
-    maxE - st.panOff
+    maxE - (Number(st.panOff) || 0)
   );
   const startB = Math.max(
     0,
@@ -3682,9 +3696,13 @@ function maxPanLimit() {
     0,
     st.candles.length - 1
   );
-  const maxE = lastH + st.horizon;
-  const winL =
-    st.histBars + st.horizon;
+  const hb =
+    (Number(st.histBars) >= 15 &&
+      Number(st.histBars) <= 360)
+      ? Number(st.histBars) : 120;
+  const hor = Number(st.horizon) || 60;
+  const maxE = lastH + hor;
+  const winL = hb + hor;
   return Math.max(0, maxE - winL);
 }
 
@@ -3843,13 +3861,15 @@ function drawRounded(
 }
 
 function fmtAxisP(p) {
-  if (p >= 10000) {
-    return p.toFixed(0);
+  const n = Number(p);
+  if (!isFinite(n)) return "--";
+  if (n >= 10000) {
+    return n.toFixed(0);
   }
-  if (p >= 1000) {
-    return p.toFixed(1);
+  if (n >= 1000) {
+    return n.toFixed(1);
   }
-  return p.toFixed(2);
+  return n.toFixed(2);
 }
 
 function priceAtBar(bar) {
@@ -3928,11 +3948,13 @@ function drawChart() {
     i <= endH;
     i++
   ) {
-    if (st.candles[i].low < minP) {
-      minP = st.candles[i].low;
+    const lo = st.candles[i].low;
+    const hi = st.candles[i].high;
+    if (isFinite(lo) && lo < minP) {
+      minP = lo;
     }
-    if (st.candles[i].high > maxP) {
-      maxP = st.candles[i].high;
+    if (isFinite(hi) && hi > maxP) {
+      maxP = hi;
     }
   }
   const r = st.res;
@@ -3942,8 +3964,8 @@ function drawChart() {
     );
     const lp =
       r1?.pts[r1.pts.length - 1];
-    if (lp && lp.p > 0 &&
-      lp.p < maxP * 2.2) {
+    if (lp && isFinite(lp.p) &&
+      lp.p > 0 && lp.p < maxP * 2.2) {
       maxP = Math.max(maxP, lp.p);
       minP = Math.min(minP, lp.p);
     }
@@ -3954,18 +3976,29 @@ function drawChart() {
     if (h.dIdx >= startB &&
       xI <= endB) {
       for (const nd of h.nodes) {
-        minP = Math.min(
-          minP,
-          nd.price
-        );
-        maxP = Math.max(
-          maxP,
-          nd.price
-        );
+        if (isFinite(nd.price)) {
+          minP = Math.min(
+            minP,
+            nd.price
+          );
+          maxP = Math.max(
+            maxP,
+            nd.price
+          );
+        }
       }
-      minP = Math.min(minP, h.przLo);
-      maxP = Math.max(maxP, h.przHigh);
+      if (isFinite(h.przLo)) {
+        minP = Math.min(minP, h.przLo);
+      }
+      if (isFinite(h.przHi)) {
+        maxP = Math.max(maxP, h.przHi);
+      }
     }
+  }
+  if (!isFinite(minP) ||
+    !isFinite(maxP)) {
+    minP = 0;
+    maxP = 100;
   }
   if (maxP <= minP) {
     maxP = minP + 1;
