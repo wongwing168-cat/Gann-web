@@ -724,58 +724,73 @@ exports.handler = async (event) => {
   const sym = qs.symbol || "^HSI";
   const iv = qs.interval || "1wk";
   const rng = qs.range || "15y";
+  const srcPref = qs.source || "auto";
 
-  try {
-    const tq = await tryTencent(
-      sym,
-      iv
-    );
-    if (tq) {
-      return {
-        statusCode: 200,
-        headers: {
-          ...corsHdr,
-          "X-Source": "Tencent-HKUS"
-        },
-        body: tq
-      };
-    }
-  } catch (e) {}
+  const isHK = sym.endsWith(".HK") ||
+    sym === "^HSI" ||
+    sym === "^HSCE";
 
-  try {
-    const sq = await tryStooq(
-      sym,
-      iv
-    );
-    if (sq) {
-      return {
-        statusCode: 200,
-        headers: {
-          ...corsHdr,
-          "X-Source": "Stooq-Backup"
-        },
-        body: sq
-      };
-    }
-  } catch (e) {}
+  const order = srcPref === "yahoo"
+    ? ["yahoo"]
+    : (srcPref === "tencent"
+      ? ["tencent"]
+      : (srcPref === "stooq"
+        ? ["stooq"]
+        : (isHK
+          ? ["tencent", "yahoo", "stooq"]
+          : ["yahoo", "stooq", "tencent"])));
 
-  try {
-    const yh = await tryYahooDirect(
-      sym,
-      iv,
-      rng
-    );
-    if (yh) {
-      return {
-        statusCode: 200,
-        headers: {
-          ...corsHdr,
-          "X-Source": "Yahoo-Direct"
-        },
-        body: yh
-      };
-    }
-  } catch (e) {}
+  for (const eng of order) {
+    try {
+      if (eng === "yahoo") {
+        const yh = await tryYahooDirect(
+          sym,
+          iv,
+          rng
+        );
+        if (yh) {
+          return {
+            statusCode: 200,
+            headers: {
+              ...corsHdr,
+              "X-Source": "Yahoo-Direct"
+            },
+            body: yh
+          };
+        }
+      } else if (eng === "tencent") {
+        const tq = await tryTencent(
+          sym,
+          iv
+        );
+        if (tq) {
+          return {
+            statusCode: 200,
+            headers: {
+              ...corsHdr,
+              "X-Source": "Tencent-HKUS"
+            },
+            body: tq
+          };
+        }
+      } else if (eng === "stooq") {
+        const sq = await tryStooq(
+          sym,
+          iv
+        );
+        if (sq) {
+          return {
+            statusCode: 200,
+            headers: {
+              ...corsHdr,
+              "X-Source": "Stooq-Backup"
+            },
+            body: sq
+          };
+        }
+      }
+    } catch (e) {}
+  }
 
   return {
     statusCode: 502,
