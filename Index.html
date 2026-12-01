@@ -525,9 +525,6 @@ canvas {
           class="btn btn-hi"
           id="btnMode">移動時間線</button>
         <button
-          class="btn"
-          id="btnLoupe">🔍 放大鏡</button>
-        <button
           class="btn btn-c"
           id="btnZoomIn">+</button>
         <button
@@ -1105,7 +1102,6 @@ const st = {
   histBars: 120,
   panOff: 0,
   moveLine: true,
-  loupeOn: false,
   ptrPt: null,
   reqId: 0,
   pillBox: null,
@@ -1420,7 +1416,7 @@ function restoreState() {
         st.volMult = p.volMult;
       }
       const hb = Number(p.histBars);
-      if (hb >= 15 && hb <= 360) {
+      if (hb >= 6 && hb <= 360) {
         st.histBars = hb;
       }
       if (typeof p.moveLine ===
@@ -3669,7 +3665,7 @@ function getVisRange() {
     st.candles.length - 1
   );
   const hb =
-    (Number(st.histBars) >= 15 &&
+    (Number(st.histBars) >= 6 &&
       Number(st.histBars) <= 360)
       ? Number(st.histBars) : 120;
   const hor = Number(st.horizon) || 60;
@@ -3699,162 +3695,191 @@ function maxPanLimit() {
     st.candles.length - 1
   );
   const hb =
-    (Number(st.histBars) >= 15 &&
+    (Number(st.histBars) >= 6 &&
       Number(st.histBars) <= 360)
       ? Number(st.histBars) : 120;
   const hor = Number(st.horizon) || 60;
-  const maxE = lastH + hor;
-  const winL = hb + hor;
-  return Math.max(0, maxE - winL);
+function fmtVol(v) {
+  const n = Number(v);
+  if (!isFinite(n) || n <= 0) {
+    return "--";
+  }
+  if (n >= 100000000) {
+    return (n / 100000000)
+      .toFixed(2) + "億";
+  }
+  if (n >= 10000) {
+    return (n / 10000)
+      .toFixed(1) + "萬";
+  }
+  return Math.round(n).toString();
 }
 
-function focusHarmonic() {
-  const h = st.res?.harm;
-  if (!h || !h.nodes.length) return;
-  const xI = h.nodes[0].index;
-  const dI = h.dIdx;
-  const span = Math.max(
-    10,
-    dI - xI
-  );
-  if (span + 24 > st.histBars) {
-    st.histBars = Math.min(
-      360,
-      span + 30
-    );
-  }
-  const mid = Math.floor(
-    (xI + dI) / 2
-  );
-  const lastH = Math.max(
-    0,
-    st.candles.length - 1
-  );
-  const maxE = lastH + st.horizon;
-  const winL =
-    st.histBars + st.horizon;
-  const desiredE =
-    mid + Math.floor(winL / 2);
-  const rawPan = maxE - desiredE;
-  st.panOff = Math.max(
-    0,
-    Math.min(maxPanLimit(), rawPan)
-  );
-  if (dI >= 0 && dI <= maxE) {
-    st.selBar = dI;
-  }
-  savePrefs();
-  drawChart();
-}
-
-function drawLoupe(
+function drawOhlcPanel(
   ctx,
-  srcCv,
-  W,
-  H,
   plotW,
-  plotH,
-  actB
+  actB,
+  actX
 ) {
-  if (!st.loupeOn || !st.ptrPt) {
-    return;
-  }
-  const fx = st.ptrPt.x;
-  const fy = st.ptrPt.y;
-  const r = 132;
-  const zoom = 2.4;
-  const lx = Math.max(
-    r + 8,
-    Math.min(plotW - r - 8, fx)
-  );
-  const ly = fy > r + 40
-    ? Math.max(
-      r + 8,
-      fy - r - 24
-    )
-    : Math.min(
-      plotH - r - 18,
-      fy + r + 24
-    );
+  if (!st.candles.length) return;
+  const lastI =
+    st.candles.length - 1;
+  const isFut = actB > lastI;
+  const boxW = 132;
+  const boxX = actX < boxW + 28
+    ? Math.max(8, plotW - boxW - 8)
+    : 8;
+  const boxY = 8;
+  const rows = [];
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(lx, ly, r, 0, Math.PI * 2);
-  ctx.fillStyle = "#12161f";
-  ctx.fill();
-  ctx.clip();
+  const dStr = fmtDate(
+    dateForIndex(
+      st.candles,
+      actB,
+      st.interval
+    ),
+    isIntraIv(st.interval)
+  );
+  rows.push([
+    "日期",
+    dStr,
+    "#f8fafc"
+  ]);
 
-  const dpr = srcCv.width / W;
-  const sw = (r * 2 / zoom) * dpr;
-  const sh = (r * 2 / zoom) * dpr;
-  const maxSx = Math.max(
-    0,
-    plotW * dpr - sw
-  );
-  const maxSy = Math.max(
-    0,
-    plotH * dpr - sh
-  );
-  const sx = Math.max(
-    0,
-    Math.min(
-      maxSx,
-      (fx - r / zoom) * dpr
-    )
-  );
-  const sy = Math.max(
-    0,
-    Math.min(
-      maxSy,
-      (fy - r / zoom) * dpr
-    )
-  );
-  ctx.drawImage(
-    srcCv,
-    sx,
-    sy,
-    sw,
-    sh,
-    lx - r,
-    ly - r,
-    r * 2,
-    r * 2
-  );
-  ctx.restore();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(lx, ly, r, 0, Math.PI * 2);
-  ctx.strokeStyle = "#a855f7";
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  let info = "未來延伸區";
-  if (actB >= 0 &&
-    actB < st.candles.length) {
+  if (!isFut) {
     const c = st.candles[actB];
-    info = "高:" + fmt(c.high) +
-      " 低:" + fmt(c.low) +
-      " 收:" + fmt(c.close);
+    const prevC = actB > 0
+      ? st.candles[actB - 1].close
+      : c.open;
+    const chg = c.close - prevC;
+    const chgPct = prevC > 0
+      ? (chg / prevC) * 100 : 0;
+    const ampPct = prevC > 0
+      ? ((c.high - c.low) / prevC) *
+        100 : 0;
+    const chgCol = chg >= 0
+      ? "#4ade80" : "#f87171";
+    const sgn = chg >= 0 ? "+" : "";
+
+    rows.push([
+      "開盤",
+      fmt(c.open),
+      c.open >= prevC
+        ? "#4ade80" : "#f87171"
+    ]);
+    rows.push([
+      "最高",
+      fmt(c.high),
+      c.high >= prevC
+        ? "#4ade80" : "#f87171"
+    ]);
+    rows.push([
+      "最低",
+      fmt(c.low),
+      c.low >= prevC
+        ? "#4ade80" : "#f87171"
+    ]);
+    rows.push([
+      "收盤",
+      fmt(c.close),
+      chgCol
+    ]);
+    rows.push([
+      "漲跌",
+      sgn + fmt(chg),
+      chgCol
+    ]);
+    rows.push([
+      "漲跌幅",
+      sgn + chgPct.toFixed(2) + "%",
+      chgCol
+    ]);
+    rows.push([
+      "振幅",
+      ampPct.toFixed(2) + "%",
+      "#38bdf8"
+    ]);
+    rows.push([
+      "成交量",
+      fmtVol(c.volume),
+      "#facc15"
+    ]);
+  } else {
+    rows.push([
+      "狀態",
+      "未來+" + (actB - lastI) +
+        unitNameOf(
+          st.interval,
+          st.timeMode
+        ),
+      "#fb923c"
+    ]);
   }
-  ctx.fillStyle = "#7e22ce";
+
+  if (st.res) {
+    const dt = barTimeDelta(
+      st.candles,
+      st.res.anchor.index,
+      actB,
+      st.interval,
+      st.res.effTm
+    );
+    const s = st.res.isUp ? 1 : -1;
+    const p1 = Math.max(
+      0,
+      st.res.anchor.price +
+        s * st.res.vol * dt
+    );
+    rows.push([
+      "1x1線",
+      fmt(p1),
+      "#facc15"
+    ]);
+  }
+
+  const rowH = 16;
+  const boxH =
+    rows.length * rowH + 10;
+
+  ctx.save();
+  ctx.fillStyle =
+    "rgba(15, 20, 30, 0.88)";
+  ctx.strokeStyle =
+    "rgba(56, 189, 248, 0.55)";
+  ctx.lineWidth = 1;
   drawRounded(
     ctx,
-    lx - 86,
-    ly + r - 10,
-    172,
-    22,
-    5
+    boxX,
+    boxY,
+    boxW,
+    boxH,
+    7
   );
   ctx.fill();
-  ctx.fillStyle = "#fff";
-  ctx.font = "bold 11px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(
-    info,
-    lx,
-    ly + r + 5
-  );
+  ctx.stroke();
+
+  ctx.font = "11px sans-serif";
+  rows.forEach((r, idx) => {
+    const ry =
+      boxY + 15 + idx * rowH;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(
+      r[0],
+      boxX + 8,
+      ry
+    );
+    ctx.textAlign = "right";
+    ctx.fillStyle = r[2];
+    ctx.font =
+      "bold 11px sans-serif";
+    ctx.fillText(
+      r[1],
+      boxX + boxW - 8,
+      ry
+    );
+    ctx.font = "11px sans-serif";
+  });
   ctx.restore();
 }
 
@@ -4371,7 +4396,7 @@ function drawChart() {
   const stepW = plotW / span;
   const bodyW = Math.max(
     2,
-    Math.min(10, stepW * 0.65)
+    Math.min(28, stepW * 0.68)
   );
   if (st.style === "line") {
     ctx.strokeStyle = "#fff";
@@ -4561,14 +4586,11 @@ function drawChart() {
   mainCtx.save();
   mainCtx.scale(dpr, dpr);
   updateHud(actB);
-  drawLoupe(
+  drawOhlcPanel(
     mainCtx,
-    offCv,
-    W,
-    H,
     plotW,
-    plotH,
-    actB
+    actB,
+    actX
   );
   mainCtx.restore();
 }
@@ -4933,25 +4955,15 @@ function bindEvents() {
     savePrefs();
   };
   document.getElementById(
-    "btnLoupe"
-  ).onclick = function() {
-    st.loupeOn = !st.loupeOn;
-    this.classList.toggle(
-      "on",
-      st.loupeOn
-    );
-    if (!st.loupeOn) {
-      st.ptrPt = null;
-    }
-    drawChart();
-  };
-  document.getElementById(
     "btnZoomIn"
   ).onclick = () => {
     const step =
-      st.histBars <= 45 ? 10 : 25;
+      st.histBars <= 24
+        ? 4
+        : (st.histBars <= 60
+          ? 12 : 25);
     st.histBars = Math.max(
-      15,
+      6,
       st.histBars - step
     );
     savePrefs();
@@ -4961,7 +4973,10 @@ function bindEvents() {
     "btnZoomOut"
   ).onclick = () => {
     const step =
-      st.histBars < 45 ? 10 : 25;
+      st.histBars < 24
+        ? 4
+        : (st.histBars < 60
+          ? 12 : 25);
     st.histBars = Math.min(
       360,
       st.histBars + step
@@ -5062,15 +5077,6 @@ function bindEvents() {
   cv.onpointermove = e => {
     const rect =
       cv.getBoundingClientRect();
-    if (st.loupeOn) {
-      st.ptrPt = {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-      };
-      if (dragX === null) {
-        drawChart();
-      }
-    }
     if (dragX === null) return;
     const dx = e.clientX - dragX;
     if (Math.abs(dx) > 3) {
