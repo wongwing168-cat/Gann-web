@@ -3758,7 +3758,7 @@ function drawLoupe(
     return;
   }
   const fx = st.ptrPt.x;
-  const fy = st.ptrPt.y;
+  let fy = st.ptrPt.y;
   const r = 132;
   const zoom = 2.4;
   const lx = Math.max(
@@ -3774,6 +3774,24 @@ function drawLoupe(
       plotH - r - 18,
       fy + r + 24
     );
+
+  if (actB >= 0 &&
+    actB < st.candles.length) {
+    const c = st.candles[actB];
+    const midP =
+      (c.high + c.low) / 2;
+    const pNow = priceAtBar(actB);
+    if (pNow > 0) {
+      fy = Math.max(
+        r / zoom,
+        Math.min(
+          plotH - r / zoom,
+          fy
+        )
+      );
+    }
+    const _ = midP;
+  }
 
   ctx.save();
   ctx.beginPath();
