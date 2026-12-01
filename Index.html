@@ -1080,6 +1080,8 @@ const SAVED_KEY = "gann_saved_v1";
 const ALERT_KEY = "gann_web_alerts_v1";
 const BARK_KEY = "gann_web_bark_v1";
 const TONE_KEY = "gann_web_tone_v1";
+const offCv =
+  document.createElement("canvas");
 
 const st = {
   market: "hk",
@@ -3747,7 +3749,7 @@ function focusHarmonic() {
 
 function drawLoupe(
   ctx,
-  cv,
+  srcCv,
   W,
   H,
   plotW,
@@ -3758,7 +3760,7 @@ function drawLoupe(
     return;
   }
   const fx = st.ptrPt.x;
-  let fy = st.ptrPt.y;
+  const fy = st.ptrPt.y;
   const r = 132;
   const zoom = 2.4;
   const lx = Math.max(
@@ -3775,24 +3777,6 @@ function drawLoupe(
       fy + r + 24
     );
 
-  if (actB >= 0 &&
-    actB < st.candles.length) {
-    const c = st.candles[actB];
-    const midP =
-      (c.high + c.low) / 2;
-    const pNow = priceAtBar(actB);
-    if (pNow > 0) {
-      fy = Math.max(
-        r / zoom,
-        Math.min(
-          plotH - r / zoom,
-          fy
-        )
-      );
-    }
-    const _ = midP;
-  }
-
   ctx.save();
   ctx.beginPath();
   ctx.arc(lx, ly, r, 0, Math.PI * 2);
@@ -3800,7 +3784,7 @@ function drawLoupe(
   ctx.fill();
   ctx.clip();
 
-  const dpr = cv.width / W;
+  const dpr = srcCv.width / W;
   const sw = (r * 2 / zoom) * dpr;
   const sh = (r * 2 / zoom) * dpr;
   const maxSx = Math.max(
@@ -3826,7 +3810,7 @@ function drawLoupe(
     )
   );
   ctx.drawImage(
-    cv,
+    srcCv,
     sx,
     sy,
     sw,
@@ -3951,11 +3935,19 @@ function drawChart() {
   const H = box.clientHeight;
   cv.width = W * dpr;
   cv.height = H * dpr;
-  const ctx = cv.getContext("2d");
+  offCv.width = W * dpr;
+  offCv.height = H * dpr;
+  const ctx = offCv.getContext("2d");
   ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#12161f";
+  ctx.fillRect(0, 0, W, H);
 
-  if (!st.candles.length) return;
+  const mainCtx =
+    cv.getContext("2d");
+  if (!st.candles.length) {
+    mainCtx.drawImage(offCv, 0, 0);
+    return;
+  }
   const rightW = 58;
   const botH = 28;
   const plotW = Math.max(1, W - rightW);
@@ -4559,16 +4551,26 @@ function drawChart() {
     pillY + 13
   );
 
+  mainCtx.clearRect(
+    0,
+    0,
+    cv.width,
+    cv.height
+  );
+  mainCtx.drawImage(offCv, 0, 0);
+  mainCtx.save();
+  mainCtx.scale(dpr, dpr);
   updateHud(actB);
   drawLoupe(
-    ctx,
-    cv,
+    mainCtx,
+    offCv,
     W,
     H,
     plotW,
     plotH,
     actB
   );
+  mainCtx.restore();
 }
 
 function updateHud(idx) {
