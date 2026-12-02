@@ -832,6 +832,14 @@ canvas {
 </div>
 
 <script>
+const API_BASE =
+  location.hostname.includes(
+    "github.io"
+  )
+  ? "https://friendly-klepon" +
+    "-404f79.netlify.app"
+  : "";
+
 const CATALOG = [
   {
     s: "^HSI",
@@ -1565,6 +1573,7 @@ async function fetchSeries(sym, iv) {
 
   if (srcMode !== "cors") {
     const proxyUrl =
+      API_BASE +
       "/.netlify/functions/yahoo" +
       "?symbol=" +
       encodeURIComponent(sym) +
@@ -1665,6 +1674,7 @@ async function searchCandidates(q) {
   }
   try {
     const url =
+      API_BASE +
       "/.netlify/functions/yahoo" +
       "?action=search&q=" +
       encodeURIComponent(q);
@@ -5268,6 +5278,7 @@ async function syncAlertsToCloud() {
   updateAlertBtnBadge();
   try {
     await fetch(
+      API_BASE +
       "/.netlify/functions/yahoo" +
       "?action=sync_alerts",
       {
@@ -5601,6 +5612,7 @@ async function pollCloudAlerts() {
   if (!hasActive) return;
   try {
     const r = await fetch(
+      API_BASE +
       "/.netlify/functions/yahoo" +
       "?action=check_alerts"
     );
