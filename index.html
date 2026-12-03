@@ -342,6 +342,10 @@ canvas {
   flex-direction: column;
   gap: 4px;
 }
+.al-form-ed {
+  background: #2b1d12 !important;
+  border: 1px solid #f97316;
+}
 </style>
 </head>
 <body>
@@ -673,6 +677,7 @@ canvas {
     </div>
 
     <div
+      id="alFormBox"
       style="background:#1e2533;
       padding:10px;border-radius:8px;
       display:flex;flex-direction:column;
@@ -758,11 +763,22 @@ canvas {
         resize:vertical"
         placeholder="輸入詳細交易作戰方案（支援多行：進場條件、分批倉位、機械止損與目標位...）"
       ></textarea>
-      <button
-        class="btn btn-hi"
-        id="btnAddAlert">
-        新增並同步雲端監控
-      </button>
+      <div
+        style="display:flex;
+        gap:6px">
+        <button
+          class="btn"
+          id="btnCancelEdit"
+          style="display:none">
+          取消修改
+        </button>
+        <button
+          class="btn btn-hi"
+          id="btnAddAlert"
+          style="flex:1">
+          新增並同步雲端監控
+        </button>
+      </div>
     </div>
 
     <div
@@ -1116,6 +1132,7 @@ const st = {
   acTimer: null,
   saved: [],
   alerts: [],
+  editingAlertId: null,
   barkKey: "",
   ringTone: "alarm",
   ringTimer: null,
@@ -5420,9 +5437,19 @@ function stopContinuousRing() {
   }
 }
 
-function openAlertModal() {
-  unlockAudio();
-  requestDesktopNotify();
+function cancelEditAlert() {
+  st.editingAlertId = null;
+  const fBox = document.getElementById(
+    "alFormBox"
+  );
+  fBox.classList.remove("al-form-ed");
+  document.getElementById(
+    "btnCancelEdit"
+  ).style.display = "none";
+  document.getElementById(
+    "btnAddAlert"
+  ).textContent =
+    "新增並同步雲端監控";
   const lastP = st.candles.length
     ? st.candles[
       st.candles.length - 1
@@ -5439,13 +5466,70 @@ function openAlertModal() {
     "alTargetInp"
   ).value = lastP > 0
     ? fmt(lastP) : "";
-
+  document.getElementById(
+    "alNoteInp"
+  ).value = "";
   const mSel = document.getElementById(
     "alModeSel"
   );
   mSel.value = st.market === "us"
     ? "scheduled" : "immediate";
   syncAlertModeUI();
+}
+
+function startEditAlert(item) {
+  st.editingAlertId = item.id;
+  const fBox = document.getElementById(
+    "alFormBox"
+  );
+  fBox.classList.add("al-form-ed");
+  document.getElementById(
+    "btnCancelEdit"
+  ).style.display = "inline-block";
+  document.getElementById(
+    "btnAddAlert"
+  ).textContent = "儲存修改並同步";
+  document.getElementById(
+    "alCurSym"
+  ).textContent =
+    "編輯：" + item.symbol +
+    " " + item.name;
+  document.getElementById(
+    "alCurP"
+  ).textContent = "修改模式";
+  document.getElementById(
+    "alCondSel"
+  ).value = item.condition;
+  document.getElementById(
+    "alTargetInp"
+  ).value = fmt(item.targetPrice);
+  document.getElementById(
+    "alModeSel"
+  ).value = item.notifyMode ||
+    "immediate";
+  const hh = String(
+    item.schedHour ?? 8
+  ).padStart(2, "0");
+  const mm = String(
+    item.schedMinute ?? 30
+  ).padStart(2, "0");
+  document.getElementById(
+    "alTimeInp"
+  ).value = hh + ":" + mm;
+  document.getElementById(
+    "alNoteInp"
+  ).value = item.planNote || "";
+  syncAlertModeUI();
+}
+
+function openAlertModal() {
+  unlockAudio();
+  requestDesktopNotify();
+  cancelEditAlert();
+  const lastP = st.candles.length
+    ? st.candles[
+      st.candles.length - 1
+    ].close : 0;
 
   const qBox = document.getElementById(
     "alQuickFill"
@@ -5462,10 +5546,12 @@ function openAlertModal() {
       document.getElementById(
         "alTargetInp"
       ).value = fmt(val);
-      document.getElementById(
-        "alCondSel"
-      ).value = val >= lastP
-        ? "向上突破" : "向下跌破";
+      if (!st.editingAlertId) {
+        document.getElementById(
+          "alCondSel"
+        ).value = val >= lastP
+          ? "向上突破" : "向下跌破";
+      }
     };
     qBox.appendChild(b);
   };
@@ -5572,6 +5658,14 @@ function renderAlertList() {
     actBar.style.gap = "6px";
     actBar.style.marginTop = "2px";
 
+    const bEdit = document
+      .createElement("button");
+    bEdit.className = "btn btn-c";
+    bEdit.textContent = "編輯";
+    bEdit.onclick = () => {
+      startEditAlert(item);
+    };
+
     const bTog = document
       .createElement("button");
     bTog.className = "btn";
@@ -5592,12 +5686,17 @@ function renderAlertList() {
     bDel.className = "btn btn-del";
     bDel.textContent = "刪除";
     bDel.onclick = () => {
+      if (st.editingAlertId ===
+        item.id) {
+        cancelEditAlert();
+      }
       st.alerts = st.alerts.filter(
         x => x.id !== item.id
       );
       syncAlertsToCloud();
       renderAlertList();
     };
+    actBar.appendChild(bEdit);
     actBar.appendChild(bTog);
     actBar.appendChild(bDel);
     row.appendChild(actBar);
@@ -5703,10 +5802,14 @@ function bindAlertEvents() {
   document.getElementById(
     "btnCloseAlert"
   ).onclick = () => {
+    cancelEditAlert();
     document.getElementById(
       "alertModal"
     ).style.display = "none";
   };
+  document.getElementById(
+    "btnCancelEdit"
+  ).onclick = cancelEditAlert;
   document.getElementById(
     "btnTestRing"
   ).onclick = playWebAlarm;
@@ -5753,7 +5856,28 @@ function bindAlertEvents() {
     ) || 30;
     const note = document
       .getElementById("alNoteInp")
-      .value.trim();
+      .value.trim() ||
+      "執行既定江恩轉勢交易計劃";
+
+    if (st.editingAlertId) {
+      const found = st.alerts.find(
+        x => x.id ===
+          st.editingAlertId
+      );
+      if (found) {
+        found.targetPrice = val;
+        found.condition = cond;
+        found.notifyMode = mode;
+        found.schedHour = sh;
+        found.schedMinute = sm;
+        found.planNote = note;
+      }
+      cancelEditAlert();
+      syncAlertsToCloud();
+      renderAlertList();
+      return;
+    }
+
     st.alerts.unshift({
       id: String(Date.now()),
       symbol: st.code,
@@ -5764,8 +5888,7 @@ function bindAlertEvents() {
       notifyMode: mode,
       schedHour: sh,
       schedMinute: sm,
-      planNote: note ||
-        "執行既定江恩轉勢交易計劃",
+      planNote: note,
       isEnabled: true,
       isTriggered: false,
       isPendingDelivery: false
