@@ -74,6 +74,10 @@ body {
 .btn:hover {
   background: #2a3447;
 }
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .btn.on {
   background: #0f766e;
   border-color: #14b8a6;
@@ -775,7 +779,9 @@ canvas {
         <div
           class="c-dim"
           id="optWhy">--</div>
-        <div style="display:flex;gap:6px">
+        <div
+          style="display:flex;
+          flex-wrap:wrap;gap:6px">
           <button
             class="btn btn-ind"
             id="btnOptAlert">
@@ -785,6 +791,11 @@ canvas {
             class="btn btn-opt"
             id="btnCardOpt">
             T型期權鏈
+          </button>
+          <button
+            class="btn btn-hi"
+            id="btnOptCustom">
+            自訂
           </button>
         </div>
       </div>
@@ -1057,6 +1068,15 @@ canvas {
       style="font-size:11px;
       color:#38bdf8">--</span>
     <div class="sp"></div>
+    <span
+      id="optSyncTime"
+      style="font-size:11px;
+      color:#94a3b8"></span>
+    <button
+      class="btn btn-m"
+      id="btnRefOpt">
+      🔄 立即刷新
+    </button>
     <button
       class="btn btn-hi"
       id="btnCloseOpt">
