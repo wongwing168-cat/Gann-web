@@ -163,6 +163,50 @@ function fmtOptK(v) {
     : Number(v).toFixed(1);
 }
 
+function findBestOptionMatch(
+  contracts,
+  isBull,
+  targetStrike,
+  minExpiryDate
+) {
+  if (!Array.isArray(contracts) ||
+    !contracts.length) {
+    return null;
+  }
+  const side = contracts.filter(
+    c => c.isCall === isBull &&
+      c.mid > 0.01
+  );
+  if (!side.length) return null;
+  const validExp = side.filter(
+    c => c.exp >= minExpiryDate
+  );
+  const pool = validExp.length
+    ? validExp : side;
+  const exps = [
+    ...new Set(pool.map(c => c.exp))
+  ].sort();
+  const chosenExp = exps[0];
+  if (!chosenExp) return null;
+  const sameDay = pool.filter(
+    c => c.exp === chosenExp
+  );
+  let best = sameDay[0];
+  let bestDiff = Math.abs(
+    best.strike - targetStrike
+  );
+  for (const c of sameDay) {
+    const d = Math.abs(
+      c.strike - targetStrike
+    );
+    if (d < bestDiff) {
+      best = c;
+      bestDiff = d;
+    }
+  }
+  return best;
+}
+
 function markOptSyncTime() {
   const now = new Date();
   const hh = String(
