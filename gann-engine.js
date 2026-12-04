@@ -479,6 +479,10 @@ function calcOptionPlan(
   let targetP = p1x1;
   let winDateStr =
     "下個30~45天月結日";
+  let minExpDate = fmtDate(
+    addDays(last.date, 25),
+    false
+  );
   if (majHit) {
     const dtF = barTimeDelta(
       candles,
@@ -502,6 +506,10 @@ function calcOptionPlan(
     );
     const dFmt = fmtDate(
       majHit.estDate,
+      false
+    );
+    minExpDate = fmtDate(
+      addDays(majHit.estDate, 7),
       false
     );
     winDateStr =
@@ -596,12 +604,93 @@ function calcOptionPlan(
   );
   const cpType = bullOpt
     ? "Call" : "Put";
-  const consDesc =
+  let consDesc =
     "價內 " + cStr + " " + cpType +
     " (主力倉)";
-  const aggDesc =
+  let aggDesc =
     "目標 " + aStr + " " + cpType +
     " (價差賣出腿)";
+  let liveSummary = "";
+  let ivDiag = "";
+
+  const chains =
+    st.optionContracts || [];
+  const match =
+    typeof findBestOptionMatch ===
+    "function"
+      ? findBestOptionMatch(
+        chains,
+        bullOpt,
+        consK,
+        minExpDate
+      )
+      : null;
+
+  if (match) {
+    const mK = fmtStrikeVal(
+      match.strike,
+      step
+    );
+    const prem = fmt(match.mid);
+    const cost100 = fmt(
+      match.mid * 100
+    );
+    const dltStr =
+      match.delta !== 0
+        ? " (Delta " +
+          match.delta.toFixed(2) +
+          ")"
+        : "";
+    consDesc =
+      match.exp + " " + mK +
+      cpType + " 權利金 $" + prem;
+    liveSummary =
+      "實盤報價：1張約 $" + cost100 +
+      " 美元" + dltStr;
+
+    const ivPct = match.iv * 100;
+    const ivStr =
+      ivPct.toFixed(1) + "%";
+    if (ivPct >= 75) {
+      ivDiag =
+        "⚠️ IV高達 " + ivStr +
+        "（期權偏貴），務必採用價差單" +
+        "(Spread)對沖波幅回落";
+    } else if (ivPct >= 35) {
+      ivDiag =
+        "✅ IV " + ivStr +
+        " 處於健康區間，時間損耗適中，" +
+        "適合波段持倉";
+    } else if (ivPct > 0) {
+      ivDiag =
+        "💎 IV僅 " + ivStr +
+        "（期權極便宜），轉勢窗爆發" +
+        "可享方向+IV雙重暴利";
+    }
+
+    const leg2 = findBestOptionMatch(
+      chains,
+      bullOpt,
+      aggK,
+      match.exp
+    );
+    if (leg2 &&
+      leg2.strike !== match.strike) {
+      const l2K = fmtStrikeVal(
+        leg2.strike,
+        step
+      );
+      const l2P = fmt(leg2.mid);
+      const netCost = Math.max(
+        0.05,
+        match.mid - leg2.mid
+      );
+      aggDesc =
+        "賣 " + l2K + cpType +
+        "($" + l2P + ") 淨本金 $" +
+        fmt(netCost * 100);
+    }
+  }
 
   const trigP = snapStrikeVal(
     p1x1 > 0 ? p1x1 : curP,
@@ -610,10 +699,14 @@ function calcOptionPlan(
   const stopStr = fmt(
     stopInfo.price
   );
-  const alertTxt =
+  let alertTxt =
     "【期權作戰】" + stratName + "\n" +
-    "合約：買 " + consDesc +
-    " / 賣 " + aggDesc + "\n" +
+    "合約：買 " + consDesc + "\n" +
+    "配對：" + aggDesc + "\n";
+  if (liveSummary) {
+    alertTxt += liveSummary + "\n";
+  }
+  alertTxt +=
     "到期：" + winDateStr + "\n" +
     "風控：正股跌破/升破 " +
     stopStr + " 嚴格止損";
@@ -627,6 +720,8 @@ function calcOptionPlan(
     aggressiveStrike: aggDesc,
     stockTriggerPrice: trigP,
     stockStopPrice: stopInfo.price,
+    liveQuoteSummary: liveSummary,
+    ivDiagnosis: ivDiag,
     rationale: why,
     quickAlertNote: alertTxt
   };
