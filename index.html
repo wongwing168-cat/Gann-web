@@ -790,7 +790,7 @@ canvas {
       <span
         id="alScanInfo"
         style="color:#34d399">
-        本機每30秒自動巡檢
+        本機30秒直連＋雲端背景雙監控
       </span>
     </div>
     <div
@@ -1061,6 +1061,10 @@ for (const c of CATALOG) {
   NAMES[c.s] = c.n;
 }
 
+const CLOUD_API =
+  "https://friendly-klepon" +
+  "-404f79.netlify.app" +
+  "/.netlify/functions/yahoo";
 const PREF_KEY = "gann_web_prefs_v3";
 const SAVED_KEY = "gann_saved_v1";
 const ALERT_KEY = "gann_web_alerts_v1";
@@ -1700,6 +1704,7 @@ function loadTencentJsonp(
       delete window[vName];
       resolve(null);
     };
+    sc.src = url;
     document.head.appendChild(sc);
   });
 }
@@ -1759,28 +1764,34 @@ async function fetchYahooRace(
 
   const nodes = [
     {
-      tag: "Yahoo-Proxy1",
+      tag: "Yahoo-Node1",
       url: "https://corsproxy.io/?" +
         encodeURIComponent(u1)
     },
     {
-      tag: "Yahoo-Proxy2",
+      tag: "Yahoo-Node2",
       url: "https://corsproxy.io/?" +
         encodeURIComponent(u2)
     },
     {
-      tag: "Yahoo-AO1",
+      tag: "Yahoo-Node3",
       url:
         "https://api.allorigins.win" +
         "/raw?url=" +
         encodeURIComponent(u1)
     },
     {
-      tag: "Yahoo-Codetabs",
+      tag: "Yahoo-Node4",
       url:
         "https://api.codetabs.com" +
         "/v1/proxy?quest=" +
         encodeURIComponent(u1)
+    },
+    {
+      tag: "Yahoo-Node5",
+      url:
+        "https://thingproxy.freeboard" +
+        ".io/fetch/" + u1
     }
   ];
 
@@ -1790,7 +1801,7 @@ async function fetchYahooRace(
         new AbortController();
       const tid = setTimeout(
         () => ctrl.abort(),
-        7000
+        7500
       );
       try {
         const r = await fetch(
@@ -5614,6 +5625,24 @@ function saveAlertsLocal() {
     );
   } catch (e) {}
   updateAlertBtnBadge();
+  syncAlertsCloud();
+}
+
+async function syncAlertsCloud() {
+  try {
+    await fetch(
+      CLOUD_API +
+      "?action=sync_alerts",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          barkKey: st.barkKey,
+          ringTone: st.ringTone,
+          alerts: st.alerts
+        })
+      }
+    );
+  } catch (e) {}
 }
 
 function playWebAlarm() {
