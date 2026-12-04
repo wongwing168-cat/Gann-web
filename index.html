@@ -393,19 +393,16 @@ canvas {
       id="srcSel"
       title="手動選擇數據提取位置">
       <option value="auto">
-        線路:自動
-      </option>
-      <option value="yahoo">
-        Yahoo直連
+        線路:自動競速
       </option>
       <option value="tencent">
-        騰訊財經
+        騰訊直連(日週月)
+      </option>
+      <option value="yahoo">
+        Yahoo多節點
       </option>
       <option value="stooq">
         Stooq備援
-      </option>
-      <option value="cors">
-        CORS備用
       </option>
     </select>
     <span
@@ -551,7 +548,7 @@ canvas {
         <div
           class="load"
           id="loadBox">
-          切換線路抓取報價中...
+          多節點並行抓取報價中...
         </div>
       </div>
     </div>
@@ -776,7 +773,7 @@ canvas {
           class="btn btn-hi"
           id="btnAddAlert"
           style="flex:1">
-          新增並同步雲端監控
+          新增並啟動監控
         </button>
       </div>
     </div>
@@ -793,7 +790,7 @@ canvas {
       <span
         id="alScanInfo"
         style="color:#34d399">
-        雲端每2分鐘自動巡檢
+        本機每30秒自動巡檢
       </span>
     </div>
     <div
@@ -848,14 +845,6 @@ canvas {
 </div>
 
 <script>
-const API_BASE =
-  location.hostname.includes(
-    "github.io"
-  )
-  ? "https://friendly-klepon" +
-    "-404f79.netlify.app"
-  : "";
-
 const CATALOG = [
   {
     s: "^HSI",
@@ -962,10 +951,10 @@ const CATALOG = [
     otc: false
   },
   {
-    s: "APLE",
-    n: "蘋果酒店房託",
+    s: "IONQ",
+    n: "IonQ Inc.",
     ex: "NYSE",
-    tp: "REITs",
+    tp: "股票",
     m: "us",
     otc: false
   },
@@ -1002,14 +991,6 @@ const CATALOG = [
     otc: false
   },
   {
-    s: "TSLQ",
-    n: "2倍做空特斯拉",
-    ex: "NASDAQ",
-    tp: "ETF",
-    m: "us",
-    otc: false
-  },
-  {
     s: "GOOGL",
     n: "谷歌 Alphabet A",
     ex: "NASDAQ",
@@ -1018,24 +999,8 @@ const CATALOG = [
     otc: false
   },
   {
-    s: "GOOG",
-    n: "谷歌 Alphabet C",
-    ex: "NASDAQ",
-    tp: "股票",
-    m: "us",
-    otc: false
-  },
-  {
     s: "BRK-B",
     n: "波克夏 B類股",
-    ex: "NYSE",
-    tp: "股票",
-    m: "us",
-    otc: false
-  },
-  {
-    s: "BRK-A",
-    n: "波克夏 A類股",
     ex: "NYSE",
     tp: "股票",
     m: "us",
@@ -1096,7 +1061,7 @@ for (const c of CATALOG) {
   NAMES[c.s] = c.n;
 }
 
-const PREF_KEY = "gann_web_prefs_v2";
+const PREF_KEY = "gann_web_prefs_v3";
 const SAVED_KEY = "gann_saved_v1";
 const ALERT_KEY = "gann_web_alerts_v1";
 const BARK_KEY = "gann_web_bark_v1";
@@ -1453,9 +1418,17 @@ function restoreState() {
       }
     }
   } catch (e) {}
-  document.getElementById(
+  const sel = document.getElementById(
     "srcSel"
-  ).value = st.dataSource || "auto";
+  );
+  if ([...sel.options].some(
+    o => o.value === st.dataSource
+  )) {
+    sel.value = st.dataSource;
+  } else {
+    st.dataSource = "auto";
+    sel.value = "auto";
+  }
   syncControlsUI();
   syncModeBtn();
 }
@@ -1583,75 +1556,413 @@ function parseYahooObj(json, iv) {
   return { name: nm, candles: out };
 }
 
-async function fetchSeries(sym, iv) {
-  const rng = getRange(iv);
-  const srcMode =
-    st.dataSource || "auto";
-
-  if (srcMode !== "cors") {
-    const proxyUrl =
-      API_BASE +
-      "/.netlify/functions/yahoo" +
-      "?symbol=" +
-      encodeURIComponent(sym) +
-      "&interval=" + iv +
-      "&range=" + rng +
-      "&source=" + srcMode;
-
-    try {
-      const r = await fetch(proxyUrl);
-      if (r.ok) {
-        const src =
-          r.headers.get("X-Source") ||
-          "Cloud-OK";
-        const j = await r.json();
-        const parsed = parseYahooObj(
-          j,
-          iv
-        );
-        if (parsed &&
-          parsed.candles.length >= 15) {
-          return { ...parsed, src };
-        }
-      }
-    } catch (e) {}
-    if (srcMode !== "auto") {
-      throw new Error(
-        "指定線路無數據，請換其他線路"
-      );
-    }
+function getTencentSpec(sym) {
+  const s = sym.trim().toUpperCase();
+  if (s === "^HSI") {
+    return {
+      api: "hkfqkline",
+      codes: ["hkHSI"]
+    };
   }
+  if (s === "^HSCE") {
+    return {
+      api: "hkfqkline",
+      codes: ["hkHSCEI"]
+    };
+  }
+  if (s === "^IXIC") {
+    return {
+      api: "usfqkline",
+      codes: ["us.IXIC"]
+    };
+  }
+  if (s === "^GSPC") {
+    return {
+      api: "usfqkline",
+      codes: ["us.INX"]
+    };
+  }
+  if (s === "^DJI") {
+    return {
+      api: "usfqkline",
+      codes: ["us.DJI"]
+    };
+  }
+  if (s.endsWith(".HK")) {
+    const num = parseInt(
+      s.slice(0, -3),
+      10
+    );
+    const pad = isNaN(num)
+      ? s.slice(0, -3)
+      : String(num).padStart(5, "0");
+    return {
+      api: "hkfqkline",
+      codes: ["hk" + pad]
+    };
+  }
+  if (!s.startsWith("^")) {
+    const base = s.replace("-", ".");
+    return {
+      api: "usfqkline",
+      codes: [
+        "us" + base + ".N",
+        "us" + base + ".OQ",
+        "us" + base + ".P",
+        "us" + base + ".A"
+      ]
+    };
+  }
+  return null;
+}
 
-  const yhBase =
-    "https://query1.finance" +
-    ".yahoo.com/v8/finance/chart/" +
-    encodeURIComponent(sym) +
+function loadTencentJsonp(
+  tc,
+  api,
+  per,
+  cnt
+) {
+  return new Promise(resolve => {
+    const vName =
+      "kline_" +
+      per + "_" +
+      tc.replace(/\W/g, "_") +
+      "_" +
+      Math.floor(
+        Math.random() * 99999
+      );
+    const param =
+      tc + "," + per + ",,," +
+      cnt + ",qfq";
+    const url =
+      "https://web.ifzq.gtimg.cn" +
+      "/appstock/app/" + api +
+      "/get?_var=" + vName +
+      "&param=" +
+      encodeURIComponent(param);
+    const sc = document
+      .createElement("script");
+    const tid = setTimeout(() => {
+      sc.remove();
+      delete window[vName];
+      resolve(null);
+    }, 5500);
+
+    sc.onload = () => {
+      clearTimeout(tid);
+      const j = window[vName];
+      sc.remove();
+      delete window[vName];
+      const node = j?.data?.[tc];
+      const arr =
+        node?.["qfq" + per] ||
+        node?.[per];
+      if (!Array.isArray(arr) ||
+        arr.length < 15) {
+        resolve(null);
+        return;
+      }
+      const qt = node.qt?.[tc];
+      const cname = Array.isArray(qt)
+        ? qt[1] : "";
+      const out = [];
+      let idx = 0;
+      for (const r of arr) {
+        const dt = new Date(r[0]);
+        if (isNaN(dt.getTime())) {
+          continue;
+        }
+        out.push({
+          id: idx++,
+          date: dt,
+          open: parseFloat(r[1]),
+          close: parseFloat(r[2]),
+          high: parseFloat(r[3]),
+          low: parseFloat(r[4]),
+          volume:
+            parseFloat(r[5]) || 0
+        });
+      }
+      if (out.length < 15) {
+        resolve(null);
+        return;
+      }
+      resolve({
+        lastTs: out[out.length - 1]
+          .date.getTime(),
+        name: cname,
+        candles: out
+      });
+    };
+    sc.onerror = () => {
+      clearTimeout(tid);
+      sc.remove();
+      delete window[vName];
+      resolve(null);
+    };
+    document.head.appendChild(sc);
+  });
+}
+
+async function fetchTencentDirect(
+  sym,
+  iv
+) {
+  if (isIntraIv(iv)) return null;
+  const spec = getTencentSpec(sym);
+  if (!spec) return null;
+  const per = iv === "1mo"
+    ? "month"
+    : (iv === "1wk"
+      ? "week" : "day");
+  const cnt = iv === "1mo"
+    ? 480 : 1260;
+  const all = await Promise.all(
+    spec.codes.map(tc =>
+      loadTencentJsonp(
+        tc,
+        spec.api,
+        per,
+        cnt
+      )
+    )
+  );
+  const valid = all.filter(Boolean);
+  if (!valid.length) return null;
+  valid.sort(
+    (a, b) => b.lastTs - a.lastTs
+  );
+  return {
+    name: valid[0].name,
+    candles: valid[0].candles,
+    src: "Tencent-Direct"
+  };
+}
+
+async function fetchYahooRace(
+  sym,
+  iv
+) {
+  const rng = getRange(iv);
+  const enc = encodeURIComponent(sym);
+  const qPath =
+    "/v8/finance/chart/" + enc +
     "?range=" + rng +
     "&interval=" + iv +
     "&includePrePost=false";
-  const cUrls = [
+  const u1 =
+    "https://query1.finance" +
+    ".yahoo.com" + qPath;
+  const u2 =
+    "https://query2.finance" +
+    ".yahoo.com" + qPath;
+
+  const nodes = [
+    {
+      tag: "Yahoo-Proxy1",
+      url: "https://corsproxy.io/?" +
+        encodeURIComponent(u1)
+    },
+    {
+      tag: "Yahoo-Proxy2",
+      url: "https://corsproxy.io/?" +
+        encodeURIComponent(u2)
+    },
+    {
+      tag: "Yahoo-AO1",
+      url:
+        "https://api.allorigins.win" +
+        "/raw?url=" +
+        encodeURIComponent(u1)
+    },
+    {
+      tag: "Yahoo-Codetabs",
+      url:
+        "https://api.codetabs.com" +
+        "/v1/proxy?quest=" +
+        encodeURIComponent(u1)
+    }
+  ];
+
+  const tasks = nodes.map(
+    async nd => {
+      const ctrl =
+        new AbortController();
+      const tid = setTimeout(
+        () => ctrl.abort(),
+        7000
+      );
+      try {
+        const r = await fetch(
+          nd.url,
+          { signal: ctrl.signal }
+        );
+        clearTimeout(tid);
+        if (!r.ok) {
+          throw new Error("bad");
+        }
+        const j = await r.json();
+        const p = parseYahooObj(j, iv);
+        if (!p ||
+          p.candles.length < 15) {
+          throw new Error("empty");
+        }
+        return {
+          ...p,
+          src: nd.tag
+        };
+      } catch (e) {
+        clearTimeout(tid);
+        throw e;
+      }
+    }
+  );
+  return await Promise.any(tasks);
+}
+
+async function fetchStooqRace(
+  sym,
+  iv
+) {
+  if (isIntraIv(iv)) {
+    throw new Error("no intra");
+  }
+  let sq = sym.toLowerCase();
+  if (sq === "^hsi") sq = "^hsi";
+  else if (sq === "^ixic") {
+    sq = "^ndq";
+  } else if (sq.endsWith(".hk")) {
+    sq = parseInt(
+      sq.slice(0, -3),
+      10
+    ) + ".hk";
+  } else if (!sq.startsWith("^")) {
+    sq = sq + ".us";
+  }
+  const sqI = iv === "1mo"
+    ? "m"
+    : (iv === "1wk" ? "w" : "d");
+  const rawU =
+    "https://stooq.com/q/d/l/?s=" +
+    encodeURIComponent(sq) +
+    "&i=" + sqI;
+  const pUrls = [
     "https://corsproxy.io/?" +
-      encodeURIComponent(yhBase),
+      encodeURIComponent(rawU),
     "https://api.allorigins.win" +
       "/raw?url=" +
-      encodeURIComponent(yhBase)
+      encodeURIComponent(rawU)
   ];
-  for (const cu of cUrls) {
-    try {
-      const r2 = await fetch(cu);
-      if (!r2.ok) continue;
-      const j2 = await r2.json();
-      const p2 = parseYahooObj(j2, iv);
-      if (p2 &&
-        p2.candles.length >= 15) {
-        return {
-          ...p2,
-          src: "CORS-Backup"
-        };
+  const tasks = pUrls.map(
+    async u => {
+      const r = await fetch(u);
+      if (!r.ok) {
+        throw new Error("bad");
       }
-    } catch (e) {}
+      const csv = await r.text();
+      const lines = csv
+        .trim()
+        .split("\n");
+      if (lines.length < 20) {
+        throw new Error("short");
+      }
+      const out = [];
+      let idx = 0;
+      for (
+        let i = 1;
+        i < lines.length;
+        i++
+      ) {
+        const p = lines[i].split(",");
+        if (p.length < 5) continue;
+        const dt = new Date(p[0]);
+        const c = parseFloat(p[4]);
+        if (isNaN(dt.getTime()) ||
+          isNaN(c)) {
+          continue;
+        }
+        out.push({
+          id: idx++,
+          date: dt,
+          open: parseFloat(p[1]),
+          high: parseFloat(p[2]),
+          low: parseFloat(p[3]),
+          close: c,
+          volume:
+            parseFloat(p[5]) || 0
+        });
+      }
+      if (out.length < 15) {
+        throw new Error("empty");
+      }
+      return {
+        name: "",
+        candles: out,
+        src: "Stooq-Direct"
+      };
+    }
+  );
+  return await Promise.any(tasks);
+}
+
+async function fetchSeries(sym, iv) {
+  const mode =
+    st.dataSource || "auto";
+
+  if (mode === "tencent") {
+    if (isIntraIv(iv)) {
+      throw new Error(
+        "騰訊直連僅支援日/週/月線，15分~1時請選「線路:自動競速」"
+      );
+    }
+    const tq =
+      await fetchTencentDirect(
+        sym,
+        iv
+      );
+    if (tq) return tq;
+    throw new Error("騰訊直連無數據");
   }
-  throw new Error("無法取得足夠報價");
+
+  if (mode === "yahoo") {
+    return await fetchYahooRace(
+      sym,
+      iv
+    );
+  }
+
+  if (mode === "stooq") {
+    return await fetchStooqRace(
+      sym,
+      iv
+    );
+  }
+
+  if (!isIntraIv(iv)) {
+    const tq =
+      await fetchTencentDirect(
+        sym,
+        iv
+      );
+    if (tq) return tq;
+  }
+
+  try {
+    return await fetchYahooRace(
+      sym,
+      iv
+    );
+  } catch (e) {}
+
+  if (!isIntraIv(iv)) {
+    return await fetchStooqRace(
+      sym,
+      iv
+    );
+  }
+  throw new Error(
+    "日內節點繁忙，請稍後再試或切換日線/週線"
+  );
 }
 
 function fillPresets() {
@@ -1690,12 +2001,15 @@ async function searchCandidates(q) {
     }
   }
   try {
-    const url =
-      API_BASE +
-      "/.netlify/functions/yahoo" +
-      "?action=search&q=" +
-      encodeURIComponent(q);
-    const r = await fetch(url);
+    const sUrl =
+      "https://query1.finance" +
+      ".yahoo.com/v1/finance/search" +
+      "?q=" + encodeURIComponent(q) +
+      "&quotesCount=8&newsCount=0";
+    const r = await fetch(
+      "https://corsproxy.io/?" +
+      encodeURIComponent(sUrl)
+    );
     if (r.ok) {
       const j = await r.json();
       const qs = j?.quotes || [];
@@ -1816,11 +2130,17 @@ async function loadSymbol() {
       st.interval
     )) {
       try {
-        const dRes = await fetchSeries(
-          sym,
-          "1d"
-        );
-        if (myId === st.reqId) {
+        const dRes =
+          await fetchTencentDirect(
+            sym,
+            "1d"
+          ) ||
+          await fetchYahooRace(
+            sym,
+            "1d"
+          );
+        if (myId === st.reqId &&
+          dRes) {
           st.dailyCandles =
             dRes.candles;
         }
@@ -1844,8 +2164,9 @@ async function loadSymbol() {
   } catch (err) {
     if (myId !== st.reqId) return;
     showMsg(
-      "無法讀取 " + sym +
-      "（可嘗試切換右側「線路」選單）"
+      err?.message ||
+      ("無法讀取 " + sym +
+      "，請檢查代碼或網絡")
     );
   }
   if (myId === st.reqId) {
@@ -5277,7 +5598,7 @@ function updateAlertBtnBadge() {
     : "🔔 到價";
 }
 
-async function syncAlertsToCloud() {
+function saveAlertsLocal() {
   try {
     localStorage.setItem(
       ALERT_KEY,
@@ -5293,25 +5614,6 @@ async function syncAlertsToCloud() {
     );
   } catch (e) {}
   updateAlertBtnBadge();
-  try {
-    await fetch(
-      API_BASE +
-      "/.netlify/functions/yahoo" +
-      "?action=sync_alerts",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type":
-            "application/json"
-        },
-        body: JSON.stringify({
-          barkKey: st.barkKey,
-          ringTone: st.ringTone,
-          alerts: st.alerts
-        })
-      }
-    );
-  } catch (e) {}
 }
 
 function playWebAlarm() {
@@ -5448,8 +5750,7 @@ function cancelEditAlert() {
   ).style.display = "none";
   document.getElementById(
     "btnAddAlert"
-  ).textContent =
-    "新增並同步雲端監控";
+  ).textContent = "新增並啟動監控";
   const lastP = st.candles.length
     ? st.candles[
       st.candles.length - 1
@@ -5488,7 +5789,7 @@ function startEditAlert(item) {
   ).style.display = "inline-block";
   document.getElementById(
     "btnAddAlert"
-  ).textContent = "儲存修改並同步";
+  ).textContent = "儲存修改";
   document.getElementById(
     "alCurSym"
   ).textContent =
@@ -5677,7 +5978,7 @@ function renderAlertList() {
       item.isTriggered = false;
       item.isPendingDelivery = false;
       item.isEnabled = !item.isEnabled;
-      syncAlertsToCloud();
+      saveAlertsLocal();
       renderAlertList();
     };
 
@@ -5693,7 +5994,7 @@ function renderAlertList() {
       st.alerts = st.alerts.filter(
         x => x.id !== item.id
       );
-      syncAlertsToCloud();
+      saveAlertsLocal();
       renderAlertList();
     };
     actBar.appendChild(bEdit);
@@ -5704,63 +6005,138 @@ function renderAlertList() {
   }
 }
 
-async function pollCloudAlerts() {
-  const hasActive = st.alerts.some(
-    a => a.isEnabled && !a.isTriggered
-  );
-  if (!hasActive) return;
-  try {
-    const r = await fetch(
-      API_BASE +
-      "/.netlify/functions/yahoo" +
-      "?action=check_alerts"
+async function fetchSpotDirect(sym) {
+  const tq =
+    await fetchTencentDirect(
+      sym,
+      "1d"
     );
-    if (!r.ok) return;
-    const j = await r.json();
-    if (Array.isArray(j.alerts) &&
-      j.alerts.length > 0) {
-      st.alerts = j.alerts;
-      localStorage.setItem(
-        ALERT_KEY,
-        JSON.stringify(st.alerts)
-      );
-      updateAlertBtnBadge();
-    }
-    if (Array.isArray(j.triggered) &&
-      j.triggered.length > 0) {
-      const hit = j.triggered[0];
-      const titleStr =
-        "🔔 " + hit.symbol +
-        " 到價警報觸發！";
-      const detStr =
-        "已" + hit.condition + " " +
-        fmt(hit.targetPrice) +
-        "（觸發價：" +
-        fmt(
-          hit.triggeredPrice ||
-          hit.targetPrice
-        ) + "）";
-      document.getElementById(
-        "trigSym"
-      ).textContent =
-        hit.symbol + " " + hit.name;
-      document.getElementById(
-        "trigDetail"
-      ).textContent = detStr;
-      document.getElementById(
-        "trigPlan"
-      ).textContent = hit.planNote;
-      document.getElementById(
-        "trigModal"
-      ).style.display = "flex";
-      startContinuousRing();
-      showDesktopNotify(
-        titleStr,
-        detStr + "\n方案：" +
-          hit.planNote
-      );
+  if (tq && tq.candles.length) {
+    return tq.candles[
+      tq.candles.length - 1
+    ].close;
+  }
+  try {
+    const yh = await fetchYahooRace(
+      sym,
+      "1d"
+    );
+    if (yh && yh.candles.length) {
+      return yh.candles[
+        yh.candles.length - 1
+      ].close;
     }
   } catch (e) {}
+  return null;
+}
+
+async function sendBarkDirect(
+  item,
+  curP
+) {
+  if (!st.barkKey) return;
+  const title = encodeURIComponent(
+    "🔔 " + item.symbol +
+    " 到價 " + fmt(curP)
+  );
+  const body = encodeURIComponent(
+    item.condition + " " +
+    fmt(item.targetPrice) +
+    "｜方案：" + item.planNote
+  );
+  const snd = encodeURIComponent(
+    st.ringTone || "alarm"
+  );
+  const u =
+    "https://api.day.app/" +
+    encodeURIComponent(st.barkKey) +
+    "/" + title + "/" + body +
+    "?sound=" + snd +
+    "&level=timeSensitive";
+  try {
+    await fetch(u);
+  } catch (e) {}
+}
+
+async function pollLocalAlerts() {
+  const active = st.alerts.filter(
+    a => a.isEnabled && !a.isTriggered
+  );
+  if (!active.length) return;
+  const now = new Date();
+  const curMins =
+    now.getHours() * 60 +
+    now.getMinutes();
+
+  for (const item of active) {
+    if (!item.isPendingDelivery) {
+      const p = await fetchSpotDirect(
+        item.symbol
+      );
+      if (p == null) continue;
+      const ok =
+        item.condition === "向上突破"
+          ? p >= item.targetPrice
+          : p <= item.targetPrice;
+      if (!ok) continue;
+      item.triggeredPrice = p;
+      if (item.notifyMode ===
+        "scheduled") {
+        item.isPendingDelivery = true;
+        saveAlertsLocal();
+      } else {
+        triggerAlertNow(item, p);
+        return;
+      }
+    }
+    if (item.isPendingDelivery) {
+      const due =
+        (item.schedHour ?? 8) * 60 +
+        (item.schedMinute ?? 30);
+      if (curMins >= due) {
+        triggerAlertNow(
+          item,
+          item.triggeredPrice ??
+            item.targetPrice
+        );
+        return;
+      }
+    }
+  }
+}
+
+function triggerAlertNow(item, p) {
+  item.isPendingDelivery = false;
+  item.isTriggered = true;
+  item.isEnabled = false;
+  saveAlertsLocal();
+  const titleStr =
+    "🔔 " + item.symbol +
+    " 到價警報觸發！";
+  const detStr =
+    "已" + item.condition + " " +
+    fmt(item.targetPrice) +
+    "（觸發價：" + fmt(p) + "）";
+  document.getElementById(
+    "trigSym"
+  ).textContent =
+    item.symbol + " " + item.name;
+  document.getElementById(
+    "trigDetail"
+  ).textContent = detStr;
+  document.getElementById(
+    "trigPlan"
+  ).textContent = item.planNote;
+  document.getElementById(
+    "trigModal"
+  ).style.display = "flex";
+  startContinuousRing();
+  showDesktopNotify(
+    titleStr,
+    detStr + "\n方案：" +
+      item.planNote
+  );
+  sendBarkDirect(item, p);
 }
 
 function syncAlertModeUI() {
@@ -5793,7 +6169,7 @@ function bindAlertEvents() {
     "ringToneSel"
   ).onchange = e => {
     st.ringTone = e.target.value;
-    syncAlertsToCloud();
+    saveAlertsLocal();
     playWebAlarm();
   };
   document.getElementById(
@@ -5819,7 +6195,7 @@ function bindAlertEvents() {
     st.barkKey = document
       .getElementById("barkKeyInp")
       .value.trim();
-    syncAlertsToCloud();
+    saveAlertsLocal();
     document.getElementById(
       "btnSaveBark"
     ).textContent = "已儲存";
@@ -5873,7 +6249,7 @@ function bindAlertEvents() {
         found.planNote = note;
       }
       cancelEditAlert();
-      syncAlertsToCloud();
+      saveAlertsLocal();
       renderAlertList();
       return;
     }
@@ -5896,7 +6272,7 @@ function bindAlertEvents() {
     document.getElementById(
       "alNoteInp"
     ).value = "";
-    syncAlertsToCloud();
+    saveAlertsLocal();
     renderAlertList();
   };
   document.getElementById(
@@ -5922,22 +6298,14 @@ function startBgMonitor() {
       URL.createObjectURL(blob);
     st.bgWorker = new Worker(url);
     st.bgWorker.onmessage = () => {
-      pollCloudAlerts();
+      pollLocalAlerts();
     };
   } catch (e) {
     setInterval(
-      pollCloudAlerts,
+      pollLocalAlerts,
       30000
     );
   }
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (!document.hidden) {
-        pollCloudAlerts();
-      }
-    }
-  );
   window.addEventListener(
     "pointerdown",
     unlockAudio,
