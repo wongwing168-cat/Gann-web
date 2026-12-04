@@ -171,7 +171,7 @@ input {
   text-transform: uppercase;
 }
 select {
-  max-width: 150px;
+  max-width: 155px;
 }
 .lbl {
   font-size: 12px;
@@ -393,16 +393,16 @@ canvas {
       id="srcSel"
       title="手動選擇數據提取位置">
       <option value="auto">
-        線路:自動競速
+        線路:自動直連
       </option>
       <option value="tencent">
-        騰訊直連(日週月)
+        騰訊直連
+      </option>
+      <option value="sina">
+        新浪直連
       </option>
       <option value="yahoo">
-        Yahoo多節點
-      </option>
-      <option value="stooq">
-        Stooq備援
+        Yahoo代理
       </option>
     </select>
     <span
@@ -548,7 +548,7 @@ canvas {
         <div
           class="load"
           id="loadBox">
-          多節點並行抓取報價中...
+          直連抓取報價中...
         </div>
       </div>
     </div>
@@ -790,7 +790,7 @@ canvas {
       <span
         id="alScanInfo"
         style="color:#34d399">
-        本機30秒直連＋雲端背景雙監控
+        本機30秒直連巡檢中
       </span>
     </div>
     <div
@@ -1061,11 +1061,7 @@ for (const c of CATALOG) {
   NAMES[c.s] = c.n;
 }
 
-const CLOUD_API =
-  "https://friendly-klepon" +
-  "-404f79.netlify.app" +
-  "/.netlify/functions/yahoo";
-const PREF_KEY = "gann_web_prefs_v3";
+const PREF_KEY = "gann_web_prefs_v4";
 const SAVED_KEY = "gann_saved_v1";
 const ALERT_KEY = "gann_web_alerts_v1";
 const BARK_KEY = "gann_web_bark_v1";
@@ -1503,63 +1499,6 @@ function getRange(iv) {
   return "max";
 }
 
-function parseYahooObj(json, iv) {
-  const res =
-    json?.chart?.result?.[0];
-  if (!res || !res.timestamp) {
-    return null;
-  }
-  const ts = res.timestamp;
-  const q = res.indicators.quote[0];
-  const reg =
-    res.meta?.currentTradingPeriod
-      ?.regular;
-  const rStart = reg?.start;
-  const rEnd = reg?.end;
-  const out = [];
-  let idx = 0;
-  for (let i = 0; i < ts.length; i++) {
-    const o = q.open[i];
-    const h = q.high[i];
-    const l = q.low[i];
-    const c = q.close[i];
-    if (
-      o == null || h == null ||
-      l == null || c == null
-    ) {
-      continue;
-    }
-    if (
-      isIntraIv(iv) &&
-      typeof rStart === "number" &&
-      typeof rEnd === "number"
-    ) {
-      const dm = ts[i] % 86400;
-      const sm = rStart % 86400;
-      const em = rEnd % 86400;
-      if (sm < em &&
-        (dm < sm || dm > em)) {
-        continue;
-      }
-    }
-    const v = Array.isArray(q.volume)
-      ? (q.volume[i] || 0) : 0;
-    out.push({
-      id: idx++,
-      date: new Date(ts[i] * 1000),
-      open: o,
-      high: h,
-      low: l,
-      close: c,
-      volume: v
-    });
-  }
-  const nm =
-    res.meta?.shortName ||
-    res.meta?.longName || "";
-  return { name: nm, candles: out };
-}
-
 function getTencentSpec(sym) {
   const s = sym.trim().toUpperCase();
   if (s === "^HSI") {
@@ -1639,9 +1578,9 @@ function loadTencentJsonp(
       tc + "," + per + ",,," +
       cnt + ",qfq";
     const url =
-      "https://web.ifzq.gtimg.cn" +
-      "/appstock/app/" + api +
-      "/get?_var=" + vName +
+      "https://proxy.finance.qq.com" +
+      "/ifzqgtimg/appstock/app/" +
+      api + "/get?_var=" + vName +
       "&param=" +
       encodeURIComponent(param);
     const sc = document
@@ -1650,7 +1589,7 @@ function loadTencentJsonp(
       sc.remove();
       delete window[vName];
       resolve(null);
-    }, 5500);
+    }, 6000);
 
     sc.onload = () => {
       clearTimeout(tid);
@@ -1744,6 +1683,198 @@ async function fetchTencentDirect(
   };
 }
 
+function loadSinaJsonp(
+  sinaSym,
+  scale,
+  datalen
+) {
+  return new Promise(resolve => {
+    const vName =
+      "sina_kl_" +
+      Math.floor(
+        Math.random() * 999999
+      );
+    const url =
+      "https://money.finance" +
+      ".sina.com.cn/quotes_service" +
+      "/api/jsonp_v2.php/var%20" +
+      vName + "=/CN_MarketData" +
+      ".getKLineData?symbol=" +
+      encodeURIComponent(sinaSym) +
+      "&scale=" + scale +
+      "&ma=no&datalen=" + datalen;
+    const sc = document
+      .createElement("script");
+    const tid = setTimeout(() => {
+      sc.remove();
+      delete window[vName];
+      resolve(null);
+    }, 6000);
+
+    sc.onload = () => {
+      clearTimeout(tid);
+      const arr = window[vName];
+      sc.remove();
+      delete window[vName];
+      if (!Array.isArray(arr) ||
+        arr.length < 15) {
+        resolve(null);
+        return;
+      }
+      const out = [];
+      let idx = 0;
+      for (const r of arr) {
+        const dt = new Date(
+          r.day.replace(/-/g, "/")
+        );
+        if (isNaN(dt.getTime())) {
+          continue;
+        }
+        out.push({
+          id: idx++,
+          date: dt,
+          open: parseFloat(r.open),
+          high: parseFloat(r.high),
+          low: parseFloat(r.low),
+          close: parseFloat(r.close),
+          volume:
+            parseFloat(r.volume) || 0
+        });
+      }
+      if (out.length < 15) {
+        resolve(null);
+        return;
+      }
+      resolve({
+        name: "",
+        candles: out,
+        src: "Sina-Direct"
+      });
+    };
+    sc.onerror = () => {
+      clearTimeout(tid);
+      sc.remove();
+      delete window[vName];
+      resolve(null);
+    };
+    sc.src = url;
+    document.head.appendChild(sc);
+  });
+}
+
+async function fetchSinaDirect(
+  sym,
+  iv
+) {
+  const s = sym.trim().toUpperCase();
+  let sinaCode = "";
+  if (s === "^HSI") {
+    sinaCode = "rt_hkHSI";
+  } else if (s === "^HSCE") {
+    sinaCode = "rt_hkHSCEI";
+  } else if (s.endsWith(".HK")) {
+    const num = parseInt(
+      s.slice(0, -3),
+      10
+    );
+    if (!isNaN(num)) {
+      sinaCode = "rt_hk" +
+        String(num).padStart(5, "0");
+    }
+  } else if (s === "^IXIC") {
+    sinaCode = "gb_ixic";
+  } else if (s === "^GSPC") {
+    sinaCode = "gb_inx";
+  } else if (s === "^DJI") {
+    sinaCode = "gb_dji";
+  } else if (!s.startsWith("^")) {
+    sinaCode = "gb_" +
+      s.replace("-", ".")
+        .toLowerCase();
+  }
+  if (!sinaCode) return null;
+  let scale = 240;
+  let len = 1000;
+  if (iv === "15m") {
+    scale = 15;
+    len = 400;
+  } else if (iv === "30m") {
+    scale = 30;
+    len = 400;
+  } else if (iv === "60m") {
+    scale = 60;
+    len = 400;
+  } else if (iv === "1wk") {
+    scale = 1680;
+    len = 800;
+  } else if (iv === "1mo") {
+    scale = 7200;
+    len = 360;
+  }
+  return await loadSinaJsonp(
+    sinaCode,
+    scale,
+    len
+  );
+}
+
+function parseYahooObj(json, iv) {
+  const res =
+    json?.chart?.result?.[0];
+  if (!res || !res.timestamp) {
+    return null;
+  }
+  const ts = res.timestamp;
+  const q = res.indicators.quote[0];
+  const reg =
+    res.meta?.currentTradingPeriod
+      ?.regular;
+  const rStart = reg?.start;
+  const rEnd = reg?.end;
+  const out = [];
+  let idx = 0;
+  for (let i = 0; i < ts.length; i++) {
+    const o = q.open[i];
+    const h = q.high[i];
+    const l = q.low[i];
+    const c = q.close[i];
+    if (
+      o == null || h == null ||
+      l == null || c == null
+    ) {
+      continue;
+    }
+    if (
+      isIntraIv(iv) &&
+      typeof rStart === "number" &&
+      typeof rEnd === "number"
+    ) {
+      const dm = ts[i] % 86400;
+      const sm = rStart % 86400;
+      const em = rEnd % 86400;
+      if (sm < em &&
+        (dm < sm || dm > em)) {
+        continue;
+      }
+    }
+    const v = Array.isArray(q.volume)
+      ? (q.volume[i] || 0) : 0;
+    out.push({
+      id: idx++,
+      date: new Date(ts[i] * 1000),
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: v
+    });
+  }
+  const nm =
+    res.meta?.shortName ||
+    res.meta?.longName || "";
+  return { name: nm, candles: out };
+}
+
 async function fetchYahooRace(
   sym,
   iv
@@ -1764,34 +1895,28 @@ async function fetchYahooRace(
 
   const nodes = [
     {
-      tag: "Yahoo-Node1",
+      tag: "Yahoo-Proxy1",
       url: "https://corsproxy.io/?" +
         encodeURIComponent(u1)
     },
     {
-      tag: "Yahoo-Node2",
+      tag: "Yahoo-Proxy2",
       url: "https://corsproxy.io/?" +
         encodeURIComponent(u2)
     },
     {
-      tag: "Yahoo-Node3",
+      tag: "Yahoo-Proxy3",
       url:
         "https://api.allorigins.win" +
         "/raw?url=" +
         encodeURIComponent(u1)
     },
     {
-      tag: "Yahoo-Node4",
+      tag: "Yahoo-Proxy4",
       url:
         "https://api.codetabs.com" +
         "/v1/proxy?quest=" +
         encodeURIComponent(u1)
-    },
-    {
-      tag: "Yahoo-Node5",
-      url:
-        "https://thingproxy.freeboard" +
-        ".io/fetch/" + u1
     }
   ];
 
@@ -1831,108 +1956,30 @@ async function fetchYahooRace(
   return await Promise.any(tasks);
 }
 
-async function fetchStooqRace(
-  sym,
-  iv
-) {
-  if (isIntraIv(iv)) {
-    throw new Error("no intra");
-  }
-  let sq = sym.toLowerCase();
-  if (sq === "^hsi") sq = "^hsi";
-  else if (sq === "^ixic") {
-    sq = "^ndq";
-  } else if (sq.endsWith(".hk")) {
-    sq = parseInt(
-      sq.slice(0, -3),
-      10
-    ) + ".hk";
-  } else if (!sq.startsWith("^")) {
-    sq = sq + ".us";
-  }
-  const sqI = iv === "1mo"
-    ? "m"
-    : (iv === "1wk" ? "w" : "d");
-  const rawU =
-    "https://stooq.com/q/d/l/?s=" +
-    encodeURIComponent(sq) +
-    "&i=" + sqI;
-  const pUrls = [
-    "https://corsproxy.io/?" +
-      encodeURIComponent(rawU),
-    "https://api.allorigins.win" +
-      "/raw?url=" +
-      encodeURIComponent(rawU)
-  ];
-  const tasks = pUrls.map(
-    async u => {
-      const r = await fetch(u);
-      if (!r.ok) {
-        throw new Error("bad");
-      }
-      const csv = await r.text();
-      const lines = csv
-        .trim()
-        .split("\n");
-      if (lines.length < 20) {
-        throw new Error("short");
-      }
-      const out = [];
-      let idx = 0;
-      for (
-        let i = 1;
-        i < lines.length;
-        i++
-      ) {
-        const p = lines[i].split(",");
-        if (p.length < 5) continue;
-        const dt = new Date(p[0]);
-        const c = parseFloat(p[4]);
-        if (isNaN(dt.getTime()) ||
-          isNaN(c)) {
-          continue;
-        }
-        out.push({
-          id: idx++,
-          date: dt,
-          open: parseFloat(p[1]),
-          high: parseFloat(p[2]),
-          low: parseFloat(p[3]),
-          close: c,
-          volume:
-            parseFloat(p[5]) || 0
-        });
-      }
-      if (out.length < 15) {
-        throw new Error("empty");
-      }
-      return {
-        name: "",
-        candles: out,
-        src: "Stooq-Direct"
-      };
-    }
-  );
-  return await Promise.any(tasks);
-}
-
 async function fetchSeries(sym, iv) {
   const mode =
     st.dataSource || "auto";
 
   if (mode === "tencent") {
-    if (isIntraIv(iv)) {
-      throw new Error(
-        "騰訊直連僅支援日/週/月線，15分~1時請選「線路:自動競速」"
-      );
-    }
     const tq =
       await fetchTencentDirect(
         sym,
         iv
       );
     if (tq) return tq;
-    throw new Error("騰訊直連無數據");
+    throw new Error(
+      "騰訊直連無數據（日內線請選自動或新浪）"
+    );
+  }
+
+  if (mode === "sina") {
+    const sn =
+      await fetchSinaDirect(
+        sym,
+        iv
+      );
+    if (sn) return sn;
+    throw new Error("新浪直連無數據");
   }
 
   if (mode === "yahoo") {
@@ -1942,13 +1989,6 @@ async function fetchSeries(sym, iv) {
     );
   }
 
-  if (mode === "stooq") {
-    return await fetchStooqRace(
-      sym,
-      iv
-    );
-  }
-
   if (!isIntraIv(iv)) {
     const tq =
       await fetchTencentDirect(
@@ -1958,21 +1998,15 @@ async function fetchSeries(sym, iv) {
     if (tq) return tq;
   }
 
-  try {
-    return await fetchYahooRace(
-      sym,
-      iv
-    );
-  } catch (e) {}
+  const sn = await fetchSinaDirect(
+    sym,
+    iv
+  );
+  if (sn) return sn;
 
-  if (!isIntraIv(iv)) {
-    return await fetchStooqRace(
-      sym,
-      iv
-    );
-  }
-  throw new Error(
-    "日內節點繁忙，請稍後再試或切換日線/週線"
+  return await fetchYahooRace(
+    sym,
+    iv
   );
 }
 
@@ -2146,7 +2180,7 @@ async function loadSymbol() {
             sym,
             "1d"
           ) ||
-          await fetchYahooRace(
+          await fetchSinaDirect(
             sym,
             "1d"
           );
@@ -5625,24 +5659,6 @@ function saveAlertsLocal() {
     );
   } catch (e) {}
   updateAlertBtnBadge();
-  syncAlertsCloud();
-}
-
-async function syncAlertsCloud() {
-  try {
-    await fetch(
-      CLOUD_API +
-      "?action=sync_alerts",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          barkKey: st.barkKey,
-          ringTone: st.ringTone,
-          alerts: st.alerts
-        })
-      }
-    );
-  } catch (e) {}
 }
 
 function playWebAlarm() {
@@ -6045,17 +6061,15 @@ async function fetchSpotDirect(sym) {
       tq.candles.length - 1
     ].close;
   }
-  try {
-    const yh = await fetchYahooRace(
-      sym,
-      "1d"
-    );
-    if (yh && yh.candles.length) {
-      return yh.candles[
-        yh.candles.length - 1
-      ].close;
-    }
-  } catch (e) {}
+  const sn = await fetchSinaDirect(
+    sym,
+    "1d"
+  );
+  if (sn && sn.candles.length) {
+    return sn.candles[
+      sn.candles.length - 1
+    ].close;
+  }
   return null;
 }
 
