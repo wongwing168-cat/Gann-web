@@ -1630,6 +1630,14 @@ function bindEvents() {
     ).textContent = "✓ 已同步響鬧";
   };
 
+  document.getElementById(
+    "btnOptCustom"
+  ).onclick = () => {
+    const note = st.res?.optPlan
+      ?.quickAlertNote || "";
+    openAlertModal(note);
+  };
+
   const inp = document.getElementById(
     "codeInp"
   );
@@ -2310,10 +2318,16 @@ function startEditAlert(item) {
   syncAlertModeUI();
 }
 
-function openAlertModal() {
+function openAlertModal(prefill) {
   unlockAudio();
   requestDesktopNotify();
   cancelEditAlert();
+  if (typeof prefill === "string" &&
+    prefill.length > 0) {
+    document.getElementById(
+      "alNoteInp"
+    ).value = prefill;
+  }
   const lastP = st.candles.length
     ? st.candles[
       st.candles.length - 1
@@ -2578,7 +2592,9 @@ function bindAlertEvents() {
   };
   document.getElementById(
     "btnAlerts"
-  ).onclick = openAlertModal;
+  ).onclick = () => {
+    openAlertModal("");
+  };
   document.getElementById(
     "btnCloseAlert"
   ).onclick = () => {
