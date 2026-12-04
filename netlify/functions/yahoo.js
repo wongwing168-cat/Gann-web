@@ -384,6 +384,139 @@ async function tryYahooSearch(q) {
   }
 }
 
+function fmtIsoDate(dt) {
+  const d = new Date(dt);
+  if (isNaN(d.getTime())) return "";
+  return d.toISOString()
+    .slice(0, 10);
+}
+
+async function fetchOptionChainAny(
+  sym
+) {
+  const s = normBaseSym(sym);
+  const cboeMap = {
+    "^GSPC": "_SPX",
+    "^IXIC": "_NDX",
+    "^DJI": "_DJX"
+  };
+  const cSym = cboeMap[s] ||
+    s.replace("^", "");
+  try {
+    const url =
+      "https://cdn.cboe.com/api/" +
+      "global/delayed_quotes/" +
+      "options/" +
+      encodeURIComponent(cSym) +
+      ".json";
+    const res = await fetchTimeout(
+      url,
+      {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh)",
+        "Referer":
+          "https://www.cboe.com/",
+        "Origin":
+          "https://www.cboe.com"
+      },
+      4500
+    );
+    if (res.ok) {
+      const j = await res.json();
+      const opts = j?.data?.options;
+      if (Array.isArray(opts) &&
+        opts.length > 0) {
+        return {
+          source: "Cboe",
+          options: opts
+        };
+      }
+    }
+  } catch (e) {}
+
+  try {
+    const yf = require(
+      "yahoo-finance2"
+    ).default;
+    const first =
+      await yf.options(s);
+    const exps = (
+      first?.expirationDates || []
+    ).slice(0, 8);
+    const out = [];
+    const pushChain = (ch) => {
+      if (!ch) return;
+      const expStr = fmtIsoDate(
+        ch.expirationDate
+      );
+      if (!expStr) return;
+      const ymd = expStr
+        .replace(/-/g, "")
+        .slice(2);
+      const addList = (arr, cp) => {
+        if (!Array.isArray(arr)) {
+          return;
+        }
+        for (const c of arr) {
+          const kInt = Math.round(
+            (c.strike || 0) * 1000
+          );
+          const kPad = String(kInt)
+            .padStart(8, "0");
+          out.push({
+            option: s + ymd +
+              cp + kPad,
+            bid: c.bid || 0,
+            ask: c.ask || 0,
+            last_trade_price:
+              c.lastPrice || 0,
+            change: c.change || 0,
+            percent_change:
+              c.percentChange || 0,
+            volume: c.volume || 0,
+            iv:
+              c.impliedVolatility || 0,
+            delta: 0,
+            open_interest:
+              c.openInterest || 0
+          });
+        }
+      };
+      addList(ch.calls, "C");
+      addList(ch.puts, "P");
+    };
+
+    if (Array.isArray(
+      first?.options
+    )) {
+      pushChain(first.options[0]);
+    }
+    const restExps = exps.slice(1);
+    const more = await Promise.all(
+      restExps.map(d =>
+        yf.options(s, { date: d })
+          .catch(() => null)
+      )
+    );
+    for (const m of more) {
+      if (Array.isArray(m?.options)) {
+        pushChain(m.options[0]);
+      }
+    }
+    if (out.length > 0) {
+      return {
+        source: "Yahoo-Options",
+        options: out
+      };
+    }
+  } catch (e) {}
+
+  return {
+    source: "none",
+    options: []
+  };
+}
+
 let memStore = {
   barkKey: "",
   ringTone: "alarm",
@@ -446,17 +579,6 @@ async function saveCloudStore(
       /\/+$/,
       ""
     );
-    const res = await fetchTimeout(
-      cleanUrl + "/set/" + REDIS_KEY,
-      {
-        method: "POST",
-        Authorization:
-          "Bearer " + rTok,
-        "Content-Type":
-          "application/json"
-      },
-      4000
-    );
     const postRes = await fetch(
       cleanUrl + "/set/" + REDIS_KEY,
       {
@@ -468,7 +590,6 @@ async function saveCloudStore(
         body: JSON.stringify(store)
       }
     );
-    const _ = res;
     return postRes.ok;
   } catch (e) {
     return false;
@@ -666,6 +787,17 @@ exports.handler = async (event) => {
     "Access-Control-Allow-Origin":
       "*"
   };
+
+  if (act === "options") {
+    const sym = qs.symbol || "AAPL";
+    const data =
+      await fetchOptionChainAny(sym);
+    return {
+      statusCode: 200,
+      headers: corsHdr,
+      body: JSON.stringify(data)
+    };
+  }
 
   if (act === "sync_alerts") {
     const store =
