@@ -12,7 +12,9 @@ const optSt = {
   spot: 0,
   chg: 0,
   pct: 0,
-  turnDate: ""
+  turnDate: "",
+  cooldown: 0,
+  coolTimer: null
 };
 
 function parseOccCode(code) {
@@ -74,7 +76,10 @@ function normalizeOptRows(rows) {
   return out;
 }
 
-async function fetchOptionChain(sym) {
+async function fetchOptionChain(
+  sym,
+  force
+) {
   const s = sym.trim().toUpperCase();
   if (!s || s.endsWith(".HK") ||
     s === "^HSI" || s === "^HSCE") {
@@ -83,7 +88,7 @@ async function fetchOptionChain(sym) {
       list: []
     };
   }
-  if (optSt.cache[s]) {
+  if (!force && optSt.cache[s]) {
     return optSt.cache[s];
   }
   const cMap = {
@@ -93,13 +98,14 @@ async function fetchOptionChain(sym) {
   };
   const cSym = cMap[s] ||
     s.replace("^", "");
+  const stamp = Date.now();
   try {
     const u1 =
       "https://cdn.cboe.com/api/" +
       "global/delayed_quotes/" +
       "options/" +
       encodeURIComponent(cSym) +
-      ".json";
+      ".json?_t=" + stamp;
     const r1 = await fetch(u1);
     if (r1.ok) {
       const j1 = await r1.json();
@@ -122,7 +128,8 @@ async function fetchOptionChain(sym) {
     const u2 =
       CLOUD_URL +
       "?action=options&symbol=" +
-      encodeURIComponent(s);
+      encodeURIComponent(s) +
+      "&_t=" + stamp;
     const r2 = await fetch(u2);
     if (r2.ok) {
       const j2 = await r2.json();
@@ -141,7 +148,8 @@ async function fetchOptionChain(sym) {
     }
   } catch (e) {}
 
-  return { src: "none", list: [] };
+  return optSt.cache[s] ||
+    { src: "none", list: [] };
 }
 
 function fmtOptP(v) {
@@ -155,11 +163,143 @@ function fmtOptK(v) {
     : Number(v).toFixed(1);
 }
 
+function markOptSyncTime() {
+  const now = new Date();
+  const hh = String(
+    now.getHours()
+  ).padStart(2, "0");
+  const mm = String(
+    now.getMinutes()
+  ).padStart(2, "0");
+  const ss = String(
+    now.getSeconds()
+  ).padStart(2, "0");
+  document.getElementById(
+    "optSyncTime"
+  ).textContent =
+    "更新:" + hh + ":" +
+    mm + ":" + ss;
+}
+
+function syncRefOptBtn() {
+  const btn = document.getElementById(
+    "btnRefOpt"
+  );
+  if (!btn) return;
+  if (optSt.cooldown > 0) {
+    btn.disabled = true;
+    btn.className = "btn";
+    btn.textContent =
+      "冷卻 " + optSt.cooldown + "s";
+  } else {
+    btn.disabled = false;
+    btn.className = "btn btn-m";
+    btn.textContent = "🔄 立即刷新";
+  }
+}
+
+function startOptCooldown30s() {
+  if (optSt.coolTimer) {
+    clearInterval(optSt.coolTimer);
+  }
+  optSt.cooldown = 30;
+  syncRefOptBtn();
+  optSt.coolTimer = setInterval(
+    () => {
+      optSt.cooldown -= 1;
+      if (optSt.cooldown <= 0) {
+        optSt.cooldown = 0;
+        clearInterval(
+          optSt.coolTimer
+        );
+        optSt.coolTimer = null;
+      }
+      syncRefOptBtn();
+    },
+    1000
+  );
+}
+
+async function loadOptModalData(
+  force
+) {
+  const wrap = document.getElementById(
+    "optTblWrap"
+  );
+  const btn = document.getElementById(
+    "btnRefOpt"
+  );
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "刷新中...";
+  }
+  if (!force) {
+    wrap.innerHTML =
+      '<div style="padding:50px;' +
+      'text-align:center;' +
+      'color:#38bdf8">' +
+      '正在連線期權交易所獲取實盤報價...' +
+      '</div>';
+    document.getElementById(
+      "optExpBar"
+    ).innerHTML = "";
+  }
+
+  const res = await fetchOptionChain(
+    st.code,
+    force
+  );
+  optSt.contracts = res.list;
+  document.getElementById(
+    "optSrcTag"
+  ).textContent = res.src !== "none"
+    ? "數據源：" + res.src : "";
+
+  if (force) {
+    startOptCooldown30s();
+  } else {
+    syncRefOptBtn();
+  }
+
+  if (!optSt.contracts.length) {
+    wrap.innerHTML =
+      '<div style="padding:50px;' +
+      'text-align:center">' +
+      '<div style="color:#fb923c;' +
+      'font-size:14px">' +
+      '暫無美股期權鏈數據</div>' +
+      '<div style="color:#94a3b8;' +
+      'font-size:12px;margin-top:6px">' +
+      '請先在主畫面切換至美股標的' +
+      '（如 NVDA、TSLA、AAPL、IONQ、^GSPC）' +
+      '</div></div>';
+    return;
+  }
+
+  markOptSyncTime();
+  const exps = [
+    ...new Set(
+      optSt.contracts.map(c => c.exp)
+    )
+  ].sort();
+  const hitExp = optSt.turnDate
+    ? exps.find(
+      e => e >= optSt.turnDate
+    ) : null;
+  if (!optSt.selExp ||
+    !exps.includes(optSt.selExp)) {
+    optSt.selExp = hitExp || exps[0];
+  }
+  renderOptExps(exps, hitExp);
+  renderOptTable();
+}
+
 async function openOptionModal() {
   const modal = document
     .getElementById("optModal");
   modal.style.display = "flex";
   optSt.pickedMsg = "";
+  optSt.selExp = "";
   document.getElementById(
     "optBotBar"
   ).style.display = "none";
@@ -234,55 +374,7 @@ async function openOptionModal() {
     wSel.appendChild(o);
   }
   optSt.width = wChoices[0];
-
-  const wrap = document.getElementById(
-    "optTblWrap"
-  );
-  wrap.innerHTML =
-    '<div style="padding:50px;' +
-    'text-align:center;color:#38bdf8">' +
-    '正在連線期權交易所獲取實盤報價...' +
-    '</div>';
-  document.getElementById(
-    "optExpBar"
-  ).innerHTML = "";
-
-  const res = await fetchOptionChain(
-    st.code
-  );
-  optSt.contracts = res.list;
-  document.getElementById(
-    "optSrcTag"
-  ).textContent = res.src !== "none"
-    ? "數據源：" + res.src : "";
-
-  if (!optSt.contracts.length) {
-    wrap.innerHTML =
-      '<div style="padding:50px;' +
-      'text-align:center">' +
-      '<div style="color:#fb923c;' +
-      'font-size:14px">' +
-      '暫無美股期權鏈數據</div>' +
-      '<div style="color:#94a3b8;' +
-      'font-size:12px;margin-top:6px">' +
-      '請先在主畫面切換至美股標的' +
-      '（如 NVDA、TSLA、AAPL、IONQ、^GSPC）' +
-      '</div></div>';
-    return;
-  }
-
-  const exps = [
-    ...new Set(
-      optSt.contracts.map(c => c.exp)
-    )
-  ].sort();
-  const hitExp = optSt.turnDate
-    ? exps.find(
-      e => e >= optSt.turnDate
-    ) : null;
-  optSt.selExp = hitExp || exps[0];
-  renderOptExps(exps, hitExp);
-  renderOptTable();
+  await loadOptModalData(false);
 }
 
 function renderOptExps(
@@ -680,6 +772,12 @@ function bindOptionEvents() {
   document.getElementById(
     "btnCardOpt"
   ).onclick = openOptionModal;
+  document.getElementById(
+    "btnRefOpt"
+  ).onclick = () => {
+    if (optSt.cooldown > 0) return;
+    loadOptModalData(true);
+  };
   document.getElementById(
     "btnCloseOpt"
   ).onclick = () => {
