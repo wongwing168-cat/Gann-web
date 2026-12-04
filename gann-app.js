@@ -1013,6 +1013,19 @@ function runAnalysis() {
     st.interval,
     isUp
   );
+  const optPlan = calcOptionPlan(
+    st.code,
+    st.candles,
+    anchor,
+    isUp,
+    vol,
+    st.interval,
+    effTm,
+    hits,
+    harm,
+    stopInfo,
+    obMsg
+  );
   st.res = {
     anchor,
     isUp,
@@ -1028,6 +1041,7 @@ function runAnalysis() {
     obMsg,
     volMsg,
     dailyHint,
+    optPlan,
     effTm
   };
   updateCards();
@@ -1185,6 +1199,44 @@ function updateCards() {
     ).textContent = "--";
   }
 
+  const opt = r.optPlan;
+  const optBdg = document.getElementById(
+    "optDirBadge"
+  );
+  optBdg.textContent =
+    opt.directionTag;
+  optBdg.style.background =
+    opt.isBullish
+      ? "#064e3b" : "#831843";
+  optBdg.style.color =
+    opt.isBullish
+      ? "#34d399" : "#f472b6";
+  document.getElementById(
+    "optStrat"
+  ).textContent = opt.strategyName;
+  document.getElementById(
+    "optCons"
+  ).textContent =
+    "主力：" +
+    opt.conservativeStrike;
+  document.getElementById(
+    "optAgg"
+  ).textContent =
+    "目標：" +
+    opt.aggressiveStrike;
+  document.getElementById(
+    "optExp"
+  ).textContent =
+    "到期：" + opt.expiryAdvice;
+  document.getElementById(
+    "optWhy"
+  ).textContent = opt.rationale;
+  const btnOpt = document.getElementById(
+    "btnOptAlert"
+  );
+  btnOpt.textContent =
+    "一鍵寫入到價響鬧";
+
   const dirTxt =
     st.dir === "up"
       ? "向上(手動)"
@@ -1220,6 +1272,15 @@ function updateCards() {
     "強弱診斷：" + pos,
     "平衡超越：" + r.obMsg,
     "量能結構：" + r.volMsg,
+    "",
+    "【江恩期權作戰參謀】",
+    "建議策略：" + opt.strategyName,
+    "主力行權價：" +
+      opt.conservativeStrike,
+    "目標價差腿：" +
+      opt.aggressiveStrike,
+    "到期窗口：" + opt.expiryAdvice,
+    "推演依據：" + opt.rationale,
     "",
     isIntra
       ? "【日內圓周與短線轉勢窗口】"
@@ -1531,6 +1592,44 @@ function bindEvents() {
     st.dataSource = e.target.value;
     savePrefs();
     loadSymbol();
+  };
+
+  document.getElementById(
+    "btnOptAlert"
+  ).onclick = () => {
+    if (!st.res?.optPlan) return;
+    unlockAudio();
+    requestDesktopNotify();
+    const opt = st.res.optPlan;
+    const curP = st.candles.length
+      ? st.candles[
+        st.candles.length - 1
+      ].close
+      : opt.stockTriggerPrice;
+    const cond =
+      opt.stockTriggerPrice >= curP
+        ? "向上突破" : "向下跌破";
+    st.alerts.unshift({
+      id: String(Date.now()),
+      symbol: st.code,
+      name: st.name || st.code,
+      market: st.market,
+      targetPrice:
+        opt.stockTriggerPrice,
+      condition: cond,
+      notifyMode: st.market === "us"
+        ? "scheduled" : "immediate",
+      schedHour: 8,
+      schedMinute: 30,
+      planNote: opt.quickAlertNote,
+      isEnabled: true,
+      isTriggered: false,
+      isPendingDelivery: false
+    });
+    saveAlertsLocal();
+    document.getElementById(
+      "btnOptAlert"
+    ).textContent = "✓ 已同步響鬧";
   };
 
   const inp = document.getElementById(
