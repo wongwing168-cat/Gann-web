@@ -226,7 +226,10 @@ function normSym(raw, mkt) {
     s === "HSCE" ||
     s === "IXIC" ||
     s === "GSPC" ||
-    s === "DJI"
+    s === "DJI" ||
+    s === "RUT" ||
+    s === "VIX" ||
+    s === "SOX"
   ) {
     return "^" + s;
   }
@@ -1541,23 +1544,18 @@ function bindEvents() {
   });
 
   document.getElementById(
-    "btnHsi"
-  ).onclick = () => {
-    st.market = "hk";
-    setSegVal("mktSeg", "hk");
+    "idxSel"
+  ).onchange = e => {
+    const val = e.target.value;
+    if (!val) return;
+    const [sym, mkt] =
+      val.split("|");
+    st.market = mkt;
+    setSegVal("mktSeg", mkt);
     document.getElementById(
       "codeInp"
-    ).value = "^HSI";
-    loadSymbol();
-  };
-  document.getElementById(
-    "btnIxic"
-  ).onclick = () => {
-    st.market = "us";
-    setSegVal("mktSeg", "us");
-    document.getElementById(
-      "codeInp"
-    ).value = "^IXIC";
+    ).value = sym;
+    e.target.value = "";
     loadSymbol();
   };
   document.getElementById(
@@ -2725,5 +2723,6 @@ fillPresets();
 loadAlertState();
 bindEvents();
 bindAlertEvents();
+bindOptionEvents();
 startBgMonitor();
 loadSymbol();
