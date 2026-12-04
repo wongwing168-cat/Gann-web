@@ -404,6 +404,234 @@ function addDays(d, days) {
   );
 }
 
+function strikeStepOf(sym, price) {
+  const s = sym.toUpperCase();
+  if (s === "^HSI" || s === "^HSCE") {
+    return 200;
+  }
+  if (s === "^IXIC") return 100;
+  if (s === "^GSPC") return 25;
+  if (s.endsWith(".HK")) {
+    if (price >= 500) return 10;
+    if (price >= 200) return 5;
+    if (price >= 100) return 2;
+    if (price >= 20) return 0.5;
+    return 0.2;
+  }
+  if (price >= 500) return 10;
+  if (price >= 100) return 5;
+  if (price >= 25) return 2.5;
+  return 1;
+}
+
+function snapStrikeVal(raw, step) {
+  if (step <= 0) return raw;
+  return Math.round(
+    raw / step
+  ) * step;
+}
+
+function fmtStrikeVal(val, step) {
+  if (step >= 1) {
+    return Number(val).toFixed(0);
+  }
+  if (step >= 0.5) {
+    return Number(val).toFixed(1);
+  }
+  return Number(val).toFixed(2);
+}
+
+function calcOptionPlan(
+  sym,
+  candles,
+  anchor,
+  isUp,
+  vol,
+  iv,
+  tm,
+  hits,
+  harm,
+  stopInfo,
+  obMsg
+) {
+  const last =
+    candles[candles.length - 1];
+  const curP = last.close;
+  const dtNow = barTimeDelta(
+    candles,
+    anchor.index,
+    last.id,
+    iv,
+    tm
+  );
+  const sign = isUp ? 1 : -1;
+  const p1x1 = Math.max(
+    0,
+    anchor.price + sign * vol * dtNow
+  );
+  const above1x1 = curP >= p1x1;
+  const isOver =
+    obMsg.includes("平衡超越");
+  const majHit =
+    hits.find(h => h.isMajor) ||
+    hits[0];
+
+  let targetP = p1x1;
+  let winDateStr =
+    "下個30~45天月結日";
+  if (majHit) {
+    const dtF = barTimeDelta(
+      candles,
+      anchor.index,
+      majHit.targetIndex,
+      iv,
+      tm
+    );
+    targetP = Math.max(
+      0,
+      anchor.price +
+        sign * vol * dtF
+    );
+    const diffSec = (
+      majHit.estDate.getTime() -
+      last.date.getTime()
+    ) / 1000;
+    const daysOut = Math.max(
+      14,
+      Math.round(diffSec / 86400) + 10
+    );
+    const dFmt = fmtDate(
+      majHit.estDate,
+      false
+    );
+    winDateStr =
+      "須涵蓋轉勢窗(" + dFmt +
+      ")後1~2週（建議剩餘 " +
+      daysOut + " 天以上）";
+  }
+
+  let bullOpt = above1x1;
+  let stratName = "";
+  let dirTag = "";
+  let why = "";
+
+  if (harm &&
+    !harm.name.includes("回溯")) {
+    bullOpt = harm.isBull;
+    const lo = fmt(harm.przLo);
+    const hi = fmt(harm.przHigh);
+    targetP =
+      (harm.przLo + harm.przHi) / 2;
+    if (bullOpt) {
+      stratName =
+        "Bull Call Spread (牛市認購價差)";
+      dirTag = "看漲反轉博弈";
+      why = "觸及" + harm.name +
+        "反轉區(" + lo + "~" + hi +
+        ")，用價差單降低時間損耗並鎖定盈虧比";
+    } else {
+      stratName =
+        "Bear Put Spread (熊市認沽價差)";
+      dirTag = "看跌反轉博弈";
+      why = "觸及" + harm.name +
+        "反轉區(" + lo + "~" + hi +
+        ")，買高行權賣低行權對沖高引伸波幅";
+    }
+  } else if (isOver) {
+    bullOpt = !isUp;
+    if (bullOpt) {
+      stratName =
+        "Bull Call Spread (超跌反彈價差)";
+      dirTag = "平衡超越·短多";
+      why = "下跌已觸發平衡超越，" +
+        "防範空頭回補急彈，宜用價差單";
+    } else {
+      stratName =
+        "Bear Put Spread (超漲回調價差)";
+      dirTag = "平衡超越·短空";
+      why = "升浪已觸發平衡超越，" +
+        "防範獲利回吐，買Put建倉防護";
+    }
+  } else if (above1x1) {
+    bullOpt = true;
+    stratName =
+      "Long Call / 牛市認購價差";
+    dirTag = "多頭強勢突破";
+    why = "正股穩守 1x1 強勢線上方，" +
+      "順勢買入價內 Call 吃主升浪";
+  } else {
+    bullOpt = false;
+    stratName =
+      "Long Put / 熊市認沽價差";
+    dirTag = "空頭弱勢破位";
+    why = "正股受壓於 1x1 弱勢線下方，" +
+      "順勢布局 Put 捕捉加速下探";
+  }
+
+  const step = strikeStepOf(
+    sym,
+    curP
+  );
+  const rawCons = bullOpt
+    ? curP - step
+    : curP + step;
+  const consK = Math.max(
+    step,
+    snapStrikeVal(rawCons, step)
+  );
+  const rawAgg = bullOpt
+    ? Math.max(curP + step, targetP)
+    : Math.min(curP - step, targetP);
+  const aggK = Math.max(
+    step,
+    snapStrikeVal(rawAgg, step)
+  );
+  const cStr = fmtStrikeVal(
+    consK,
+    step
+  );
+  const aStr = fmtStrikeVal(
+    aggK,
+    step
+  );
+  const cpType = bullOpt
+    ? "Call" : "Put";
+  const consDesc =
+    "價內 " + cStr + " " + cpType +
+    " (主力倉)";
+  const aggDesc =
+    "目標 " + aStr + " " + cpType +
+    " (價差賣出腿)";
+
+  const trigP = snapStrikeVal(
+    p1x1 > 0 ? p1x1 : curP,
+    step
+  );
+  const stopStr = fmt(
+    stopInfo.price
+  );
+  const alertTxt =
+    "【期權作戰】" + stratName + "\n" +
+    "合約：買 " + consDesc +
+    " / 賣 " + aggDesc + "\n" +
+    "到期：" + winDateStr + "\n" +
+    "風控：正股跌破/升破 " +
+    stopStr + " 嚴格止損";
+
+  return {
+    strategyName: stratName,
+    directionTag: dirTag,
+    isBullish: bullOpt,
+    expiryAdvice: winDateStr,
+    conservativeStrike: consDesc,
+    aggressiveStrike: aggDesc,
+    stockTriggerPrice: trigP,
+    stockStopPrice: stopInfo.price,
+    rationale: why,
+    quickAlertNote: alertTxt
+  };
+}
+
 function detectSwings(candles, iv) {
   let hi = -Infinity;
   let lo = Infinity;
